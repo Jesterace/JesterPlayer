@@ -82,7 +82,7 @@ class MainWindow : public QWidget
 public:
     MainWindow()
     {
-        setWindowTitle("JesterPlayer 0.3");
+        setWindowTitle("JesterPlayer 0.4");
         resize(1000, 700);
 
         settings = new QSettings("Jesterace", "JesterPlayer", this);
@@ -94,7 +94,7 @@ public:
 
         auto *mainLayout = new QVBoxLayout(this);
 
-        titleLabel = new QLabel("JesterPlayer 0.3 - MP3 Library Player");
+        titleLabel = new QLabel("JesterPlayer 0.4 - MP3 Library Player");
         titleLabel->setStyleSheet("font-size: 20px; font-weight: bold;");
 
         folderLabel = new QLabel("No music folder selected yet.");
@@ -112,18 +112,22 @@ public:
 
         auto *playbackRow = new QHBoxLayout();
 
+        auto *previousButton = new QPushButton("Previous");
         auto *playButton = new QPushButton("Play Selected");
-        auto *pauseButton = new QPushButton("Pause");
+        auto *pauseButton = new QPushButton("Pause / Resume");
         auto *stopButton = new QPushButton("Stop");
+        auto *nextButton = new QPushButton("Next");
 
         volumeSlider = new QSlider(Qt::Horizontal);
         volumeSlider->setRange(0, 100);
         volumeSlider->setValue(80);
         volumeSlider->setMaximumWidth(200);
 
+        playbackRow->addWidget(previousButton);
         playbackRow->addWidget(playButton);
         playbackRow->addWidget(pauseButton);
         playbackRow->addWidget(stopButton);
+        playbackRow->addWidget(nextButton);
         playbackRow->addStretch();
         playbackRow->addWidget(new QLabel("Volume"));
         playbackRow->addWidget(volumeSlider);
@@ -151,6 +155,10 @@ public:
             scanMusicFolder(musicFolder);
         });
 
+        connect(previousButton, &QPushButton::clicked, this, [this]() {
+            playRelativeTrack(-1);
+        });
+
         connect(playButton, &QPushButton::clicked, this, [this]() {
             playSelectedTrack();
         });
@@ -168,6 +176,10 @@ public:
             statusLabel->setText("Stopped.");
         });
 
+        connect(nextButton, &QPushButton::clicked, this, [this]() {
+            playRelativeTrack(1);
+        });
+
         connect(volumeSlider, &QSlider::valueChanged, this, [this](int value) {
             audioOutput->setVolume(value / 100.0);
         });
@@ -183,6 +195,12 @@ public:
                 statusLabel->setText("Paused.");
             } else {
                 statusLabel->setText("Stopped.");
+            }
+        });
+
+        connect(player, &QMediaPlayer::mediaStatusChanged, this, [this](QMediaPlayer::MediaStatus status) {
+            if (status == QMediaPlayer::EndOfMedia) {
+                playRelativeTrack(1);
             }
         });
 
@@ -267,10 +285,45 @@ private:
 
     void playSelectedTrack()
     {
-        auto *item = trackList->currentItem();
+        int row = trackList->currentRow();
+
+        if (row < 0) {
+            QMessageBox::information(this, "No track selected", "Select a track first.");
+            return;
+        }
+
+        playTrackAtRow(row);
+    }
+
+    void playRelativeTrack(int offset)
+    {
+        int count = trackList->count();
+
+        if (count == 0) {
+            QMessageBox::information(this, "No tracks", "Choose a music folder first.");
+            return;
+        }
+
+        int row = trackList->currentRow();
+
+        if (row < 0) {
+            row = 0;
+        } else {
+            row = (row + offset + count) % count;
+        }
+
+        playTrackAtRow(row);
+    }
+
+    void playTrackAtRow(int row)
+    {
+        if (row < 0 || row >= trackList->count()) {
+            return;
+        }
+
+        auto *item = trackList->item(row);
 
         if (!item) {
-            QMessageBox::information(this, "No track selected", "Select a track first.");
             return;
         }
 
@@ -280,6 +333,8 @@ private:
             QMessageBox::warning(this, "Missing file", "That file no longer exists.");
             return;
         }
+
+        trackList->setCurrentRow(row);
 
         player->setSource(QUrl::fromLocalFile(path));
         player->play();

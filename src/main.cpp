@@ -15,21 +15,78 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <fileref.h>
+#include <tag.h>
+#include <tstring.h>
+
 #include <algorithm>
+
+static QString tagToQString(const TagLib::String &value)
+{
+    return QString::fromUtf8(value.toCString(true)).trimmed();
+}
+
+static QString trackDisplayName(const QString &path, const QString &baseFolder)
+{
+    TagLib::FileRef file(path.toUtf8().constData());
+
+    QDir baseDir(baseFolder);
+    QString fallback = baseDir.relativeFilePath(path);
+
+    if (file.isNull() || !file.tag()) {
+        return fallback;
+    }
+
+    TagLib::Tag *tag = file.tag();
+
+    QString artist = tagToQString(tag->artist());
+    QString album = tagToQString(tag->album());
+    QString title = tagToQString(tag->title());
+    unsigned int track = tag->track();
+    unsigned int year = tag->year();
+
+    if (title.isEmpty()) {
+        title = QFileInfo(path).completeBaseName();
+    }
+
+    QStringList parts;
+
+    if (!artist.isEmpty()) {
+        parts << artist;
+    }
+
+    if (year > 0 && !album.isEmpty()) {
+        parts << QString("%1 - %2").arg(year).arg(album);
+    } else if (!album.isEmpty()) {
+        parts << album;
+    }
+
+    QString trackTitle;
+
+    if (track > 0) {
+        trackTitle = QString("%1. %2").arg(track, 2, 10, QChar('0')).arg(title);
+    } else {
+        trackTitle = title;
+    }
+
+    parts << trackTitle;
+
+    return parts.join(" / ");
+}
 
 class MainWindow : public QWidget
 {
 public:
     MainWindow()
     {
-        setWindowTitle("JesterPlayer 0.1");
-        resize(850, 600);
+        setWindowTitle("JesterPlayer 0.2");
+        resize(950, 650);
 
         settings = new QSettings("Jesterace", "JesterPlayer", this);
 
         auto *mainLayout = new QVBoxLayout(this);
 
-        titleLabel = new QLabel("JesterPlayer 0.1 - MP3 Library Scanner");
+        titleLabel = new QLabel("JesterPlayer 0.2 - MP3 Tag Scanner");
         titleLabel->setStyleSheet("font-size: 20px; font-weight: bold;");
 
         folderLabel = new QLabel("No music folder selected yet.");
@@ -112,7 +169,7 @@ private:
         trackList->clear();
 
         folderLabel->setText("Music folder: " + folder);
-        statusLabel->setText("Scanning...");
+        statusLabel->setText("Scanning tags...");
 
         QStringList tracks;
 
@@ -131,12 +188,10 @@ private:
             return QString::localeAwareCompare(a, b) < 0;
         });
 
-        QDir baseDir(folder);
-
         for (const QString &path : tracks) {
-            QString relativePath = baseDir.relativeFilePath(path);
+            QString displayName = trackDisplayName(path, folder);
 
-            auto *item = new QListWidgetItem(relativePath);
+            auto *item = new QListWidgetItem(displayName);
             item->setToolTip(path);
             item->setData(Qt::UserRole, path);
 

@@ -48,6 +48,37 @@ static QString albumKeyForTrack(const TrackInfo &track)
     return QString("%1\t%2").arg(track.year).arg(track.album.toCaseFolded());
 }
 
+static QString folderAlbumArtPath(const QString &trackPath)
+{
+    static const QStringList coverNames = {
+        "cover.jpg",
+        "cover.jpeg",
+        "cover.png",
+        "folder.jpg",
+        "folder.jpeg",
+        "folder.png",
+        "album.jpg",
+        "album.jpeg",
+        "album.png",
+        "front.jpg",
+        "front.jpeg",
+        "front.png"
+    };
+
+    QDir dir(QFileInfo(trackPath).absoluteDir());
+    const QFileInfoList files = dir.entryInfoList(QDir::Files | QDir::Readable);
+
+    for (const QString &coverName : coverNames) {
+        for (const QFileInfo &file : files) {
+            if (file.fileName().compare(coverName, Qt::CaseInsensitive) == 0) {
+                return file.absoluteFilePath();
+            }
+        }
+    }
+
+    return {};
+}
+
 MainWindow::MainWindow(QWidget *parent)
     : QWidget(parent)
 {
@@ -897,8 +928,17 @@ void MainWindow::playTrackItem(QTreeWidgetItem *item)
     if (albumArtLabel) {
         QPixmap coverArt;
         QByteArray coverArtData = readEmbeddedAlbumArt(path);
+        bool hasCoverArt = !coverArtData.isEmpty() && coverArt.loadFromData(coverArtData);
 
-        if (!coverArtData.isEmpty() && coverArt.loadFromData(coverArtData)) {
+        if (!hasCoverArt) {
+            const QString coverArtPath = folderAlbumArtPath(path);
+
+            if (!coverArtPath.isEmpty()) {
+                hasCoverArt = coverArt.load(coverArtPath);
+            }
+        }
+
+        if (hasCoverArt) {
             albumArtLabel->setText(QString());
             albumArtLabel->setPixmap(coverArt.scaled(
                 albumArtLabel->size(),

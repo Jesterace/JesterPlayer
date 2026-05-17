@@ -1,11 +1,20 @@
 #pragma once
 
+#include <QVector>
 #include <QString>
+#include <QtGlobal>
 
 struct TrackInfo {
     QString path;
     QString relativePath;
+
+    // Per-track artist from the MP3 tag.
     QString artist;
+
+    // Artist used for library grouping.
+    // Usually Album Artist, falling back to Artist.
+    QString albumArtist;
+
     QString album;
     QString title;
     unsigned int track = 0;
@@ -17,4 +26,5 @@ QString formatTime(qint64 ms);
 QString albumDisplayName(const TrackInfo &track);
 QString trackDisplayName(const TrackInfo &track);
 TrackInfo readTrackInfo(const QString &path, const QString &baseFolder);
+void normalizeAlbumArtists(QVector<TrackInfo> &tracks);
 bool trackLessThan(const TrackInfo &a, const TrackInfo &b);

@@ -469,6 +469,8 @@ void MainWindow::scanMusicFolder(const QString &folder)
         tracks.push_back(readTrackInfo(it.next(), folder));
     }
 
+    normalizeAlbumArtists(tracks);
+
     std::sort(tracks.begin(), tracks.end(), trackLessThan);
 
     libraryTracks = tracks;
@@ -523,16 +525,16 @@ void MainWindow::refreshLibraryViews()
 
             shownTracks++;
 
-            QString artistKey = track.artist.toCaseFolded();
+            QString artistKey = track.albumArtist.toCaseFolded();
 
             if (artistKey == currentArtistKey) {
                 continue;
             }
 
             auto *artistItem = new QTreeWidgetItem(artistTree);
-            artistItem->setText(0, track.artist);
+            artistItem->setText(0, track.albumArtist);
             artistItem->setData(0, ArtistKeyRole, artistKey);
-            artistItem->setData(0, ArtistRole, track.artist);
+            artistItem->setData(0, ArtistRole, track.albumArtist);
             artistItem->setData(0, IsTrackRole, false);
 
             if (!firstArtistItem) {
@@ -578,7 +580,7 @@ void MainWindow::refreshAlbumList(const QString &preferredAlbumKey)
         QTreeWidgetItem *firstAlbumItem = nullptr;
 
         for (const TrackInfo &track : libraryTracks) {
-            if (track.artist.toCaseFolded() != artistKey || !trackMatchesSearch(track)) {
+            if (track.albumArtist.toCaseFolded() != artistKey || !trackMatchesSearch(track)) {
                 continue;
             }
 
@@ -624,7 +626,7 @@ void MainWindow::refreshTrackList()
     }
 
     for (const TrackInfo &track : libraryTracks) {
-        if (track.artist.toCaseFolded() != artistKey
+        if (track.albumArtist.toCaseFolded() != artistKey
             || albumKeyForTrack(track) != albumKey
             || !trackMatchesSearch(track)) {
             continue;
@@ -636,8 +638,8 @@ void MainWindow::refreshTrackList()
         trackItem->setData(0, PathRole, track.path);
         trackItem->setData(0, SearchRole, track.searchText);
         trackItem->setData(0, IsTrackRole, true);
-        trackItem->setData(0, ArtistKeyRole, track.artist.toCaseFolded());
-        trackItem->setData(0, ArtistRole, track.artist);
+        trackItem->setData(0, ArtistKeyRole, track.albumArtist.toCaseFolded());
+        trackItem->setData(0, ArtistRole, track.albumArtist);
         trackItem->setData(0, AlbumKeyRole, albumKeyForTrack(track));
         trackItem->setData(0, AlbumRole, albumDisplayName(track));
         trackItem->setData(0, TitleRole, track.title);

@@ -2,15 +2,84 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
+#include <QSet>
 #include <QStringList>
 
 #include <fileref.h>
 #include <tag.h>
+#include <tpropertymap.h>
 #include <tstring.h>
+#include <tstringlist.h>
+
+#include <algorithm>
 
 static QString tagToQString(const TagLib::String &value)
 {
     return QString::fromUtf8(value.toCString(true)).trimmed();
+}
+
+static QString firstProperty(const TagLib::PropertyMap &properties, const char *key)
+{
+    auto it = properties.find(TagLib::String(key));
+
+    if (it == properties.end() || it->second.isEmpty()) {
+        return {};
+    }
+
+    return tagToQString(it->second.front());
+}
+
+static QString albumArtistFromProperties(const TagLib::PropertyMap &properties)
+{
+    QString value;
+
+    value = firstProperty(properties, "ALBUMARTIST");
+    if (!value.isEmpty()) {
+        return value;
+    }
+
+    value = firstProperty(properties, "ALBUM ARTIST");
+    if (!value.isEmpty()) {
+        return value;
+    }
+
+    value = firstProperty(properties, "ALBUM_ARTIST");
+    if (!value.isEmpty()) {
+        return value;
+    }
+
+    return {};
+}
+
+static bool artistStartsWithCandidate(const QString &artist, const QString &candidate)
+{
+    QString a = artist.trimmed().toCaseFolded();
+    QString c = candidate.trimmed().toCaseFolded();
+
+    if (a.isEmpty() || c.isEmpty()) {
+        return false;
+    }
+
+    if (a == c) {
+        return true;
+    }
+
+    QStringList separators = {
+        "/",
+        ",",
+        " feat",
+        " ft",
+        " featuring"
+    };
+
+    for (const QString &separator : separators) {
+        if (a.startsWith(c + separator)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 QString formatTime(qint64 ms)
@@ -55,6 +124,7 @@ TrackInfo readTrackInfo(const QString &path, const QString &baseFolder)
     QFileInfo fileInfo(path);
 
     info.artist = "Unknown Artist";
+    info.albumArtist = "Unknown Artist";
     info.album = "Unknown Album";
     info.title = fileInfo.completeBaseName();
 
@@ -67,9 +137,20 @@ TrackInfo readTrackInfo(const QString &path, const QString &baseFolder)
         QString artist = tagToQString(tag->artist());
         QString album = tagToQString(tag->album());
         QString title = tagToQString(tag->title());
+        QString albumArtist;
+
+        if (file.file()) {
+            albumArtist = albumArtistFromProperties(file.file()->properties());
+        }
 
         if (!artist.isEmpty()) {
             info.artist = artist;
+        }
+
+        if (!albumArtist.isEmpty()) {
+            info.albumArtist = albumArtist;
+        } else {
+            info.albumArtist = info.artist;
         }
 
         if (!album.isEmpty()) {
@@ -84,7 +165,8 @@ TrackInfo readTrackInfo(const QString &path, const QString &baseFolder)
         info.year = tag->year();
     }
 
-    info.searchText = QString("%1\n%2\n%3\n%4\n%5")
+    info.searchText = QString("%1\n%2\n%3\n%4\n%5\n%6")
+        .arg(info.albumArtist)
         .arg(info.artist)
         .arg(info.album)
         .arg(info.title)
@@ -94,9 +176,74 @@ TrackInfo readTrackInfo(const QString &path, const QString &baseFolder)
     return info;
 }
 
+void normalizeAlbumArtists(QVector<TrackInfo> &tracks)
+{
+    QHash<QString, QVector<int>> albumGroups;
+
+    for (int i = 0; i < tracks.size(); ++i) {
+        const TrackInfo &track = tracks.at(i);
+
+        QString key = QString("%1\t%2")
+            .arg(track.album.toCaseFolded())
+            .arg(track.year);
+
+        albumGroups[key].push_back(i);
+    }
+
+    for (const QVector<int> &indexes : albumGroups) {
+        if (indexes.size() < 2) {
+            continue;
+        }
+
+        QVector<QString> candidates;
+        QSet<QString> seen;
+
+        for (int index : indexes) {
+            QString candidate = tracks[index].artist.trimmed();
+            QString candidateKey = candidate.toCaseFolded();
+
+            if (candidate.isEmpty() || candidate == "Unknown Artist") {
+                continue;
+            }
+
+            if (!seen.contains(candidateKey)) {
+                seen.insert(candidateKey);
+                candidates.push_back(candidate);
+            }
+        }
+
+        std::sort(candidates.begin(), candidates.end(), [](const QString &a, const QString &b) {
+            if (a.length() != b.length()) {
+                return a.length() < b.length();
+            }
+
+            return QString::localeAwareCompare(a, b) < 0;
+        });
+
+        for (const QString &candidate : candidates) {
+            bool matchesAllTracks = true;
+
+            for (int index : indexes) {
+                if (!artistStartsWithCandidate(tracks[index].artist, candidate)) {
+                    matchesAllTracks = false;
+                    break;
+                }
+            }
+
+            if (matchesAllTracks) {
+                for (int index : indexes) {
+                    tracks[index].albumArtist = candidate;
+                }
+
+                break;
+            }
+        }
+    }
+}
+
 bool trackLessThan(const TrackInfo &a, const TrackInfo &b)
 {
-    int artistCompare = QString::localeAwareCompare(a.artist.toCaseFolded(), b.artist.toCaseFolded());
+    int artistCompare = QString::localeAwareCompare(a.albumArtist.toCaseFolded(), b.albumArtist.toCaseFolded());
     if (artistCompare != 0) {
         return artistCompare < 0;
     }

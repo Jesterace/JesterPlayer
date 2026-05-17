@@ -93,7 +93,7 @@ class MainWindow : public QWidget
 public:
     MainWindow()
     {
-        setWindowTitle("JesterPlayer 0.5");
+        setWindowTitle("JesterPlayer 0.5.1");
         resize(1000, 740);
 
         settings = new QSettings("Jesterace", "JesterPlayer", this);
@@ -105,7 +105,7 @@ public:
 
         auto *mainLayout = new QVBoxLayout(this);
 
-        titleLabel = new QLabel("JesterPlayer 0.5 - MP3 Library Player");
+        titleLabel = new QLabel("JesterPlayer 0.5.1 - MP3 Library Player");
         titleLabel->setStyleSheet("font-size: 20px; font-weight: bold;");
 
         folderLabel = new QLabel("No music folder selected yet.");
@@ -268,7 +268,8 @@ public:
         musicFolder = settings->value("musicFolder").toString();
 
         if (!musicFolder.isEmpty() && QDir(musicFolder).exists()) {
-            scanMusicFolder(musicFolder);
+            folderLabel->setText("Remembered music folder: " + musicFolder);
+            statusLabel->setText("Ready. Click Rescan to load your saved music folder.");
         }
     }
 

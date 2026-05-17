@@ -28,6 +28,17 @@ static QString tagToQString(const TagLib::String &value)
     return QString::fromUtf8(value.toCString(true)).trimmed();
 }
 
+static QString formatTime(qint64 ms)
+{
+    qint64 totalSeconds = ms / 1000;
+    qint64 minutes = totalSeconds / 60;
+    qint64 seconds = totalSeconds % 60;
+
+    return QString("%1:%2")
+        .arg(minutes)
+        .arg(seconds, 2, 10, QChar('0'));
+}
+
 static QString trackDisplayName(const QString &path, const QString &baseFolder)
 {
     QByteArray pathBytes = path.toUtf8();
@@ -82,8 +93,8 @@ class MainWindow : public QWidget
 public:
     MainWindow()
     {
-        setWindowTitle("JesterPlayer 0.4");
-        resize(1000, 700);
+        setWindowTitle("JesterPlayer 0.5");
+        resize(1000, 740);
 
         settings = new QSettings("Jesterace", "JesterPlayer", this);
 
@@ -94,7 +105,7 @@ public:
 
         auto *mainLayout = new QVBoxLayout(this);
 
-        titleLabel = new QLabel("JesterPlayer 0.4 - MP3 Library Player");
+        titleLabel = new QLabel("JesterPlayer 0.5 - MP3 Library Player");
         titleLabel->setStyleSheet("font-size: 20px; font-weight: bold;");
 
         folderLabel = new QLabel("No music folder selected yet.");
@@ -132,6 +143,18 @@ public:
         playbackRow->addWidget(new QLabel("Volume"));
         playbackRow->addWidget(volumeSlider);
 
+        auto *seekRow = new QHBoxLayout();
+
+        positionLabel = new QLabel("0:00");
+        durationLabel = new QLabel("0:00");
+
+        positionSlider = new QSlider(Qt::Horizontal);
+        positionSlider->setRange(0, 0);
+
+        seekRow->addWidget(positionLabel);
+        seekRow->addWidget(positionSlider);
+        seekRow->addWidget(durationLabel);
+
         statusLabel = new QLabel("Ready.");
 
         mainLayout->addWidget(titleLabel);
@@ -139,6 +162,7 @@ public:
         mainLayout->addLayout(topButtonRow);
         mainLayout->addWidget(trackList);
         mainLayout->addLayout(playbackRow);
+        mainLayout->addLayout(seekRow);
         mainLayout->addWidget(nowPlayingLabel);
         mainLayout->addWidget(statusLabel);
 
@@ -173,6 +197,8 @@ public:
 
         connect(stopButton, &QPushButton::clicked, this, [this]() {
             player->stop();
+            positionSlider->setValue(0);
+            positionLabel->setText("0:00");
             statusLabel->setText("Stopped.");
         });
 
@@ -184,8 +210,37 @@ public:
             audioOutput->setVolume(value / 100.0);
         });
 
+        connect(positionSlider, &QSlider::sliderPressed, this, [this]() {
+            userSeeking = true;
+        });
+
+        connect(positionSlider, &QSlider::sliderMoved, this, [this](int value) {
+            positionLabel->setText(formatTime(value));
+        });
+
+        connect(positionSlider, &QSlider::sliderReleased, this, [this]() {
+            player->setPosition(positionSlider->value());
+            userSeeking = false;
+        });
+
         connect(trackList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *) {
             playSelectedTrack();
+        });
+
+        connect(player, &QMediaPlayer::durationChanged, this, [this](qint64 duration) {
+            durationMs = duration;
+
+            int sliderMax = static_cast<int>(duration);
+            positionSlider->setRange(0, sliderMax);
+
+            durationLabel->setText(formatTime(duration));
+        });
+
+        connect(player, &QMediaPlayer::positionChanged, this, [this](qint64 position) {
+            if (!userSeeking) {
+                positionSlider->setValue(static_cast<int>(position));
+                positionLabel->setText(formatTime(position));
+            }
         });
 
         connect(player, &QMediaPlayer::playbackStateChanged, this, [this](QMediaPlayer::PlaybackState state) {
@@ -223,11 +278,16 @@ private:
     QLabel *folderLabel = nullptr;
     QLabel *statusLabel = nullptr;
     QLabel *nowPlayingLabel = nullptr;
+    QLabel *positionLabel = nullptr;
+    QLabel *durationLabel = nullptr;
     QListWidget *trackList = nullptr;
     QSlider *volumeSlider = nullptr;
+    QSlider *positionSlider = nullptr;
     QMediaPlayer *player = nullptr;
     QAudioOutput *audioOutput = nullptr;
     QString musicFolder;
+    qint64 durationMs = 0;
+    bool userSeeking = false;
 
     void chooseMusicFolder()
     {
@@ -335,6 +395,11 @@ private:
         }
 
         trackList->setCurrentRow(row);
+
+        positionSlider->setValue(0);
+        positionLabel->setText("0:00");
+        durationLabel->setText("0:00");
+        durationMs = 0;
 
         player->setSource(QUrl::fromLocalFile(path));
         player->play();

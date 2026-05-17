@@ -7,7 +7,9 @@
 #include <QWidget>
 
 class QAudioOutput;
+class QEvent;
 class QCheckBox;
+class QKeyEvent;
 class QLabel;
 class QLineEdit;
 class QMediaPlayer;
@@ -20,6 +22,10 @@ class MainWindow : public QWidget
 {
 public:
     explicit MainWindow(QWidget *parent = nullptr);
+
+protected:
+    void keyPressEvent(QKeyEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     QSettings *settings = nullptr;
@@ -62,6 +68,8 @@ private:
     QVector<QTreeWidgetItem *> visibleTrackItems() const;
     void replayCurrentTrack();
     void playRandomVisibleTrack();
+    void togglePauseResume();
+    void seekRelative(qint64 deltaMs);
     void playNextTrack();
     void playSelectedTrack();
     void playRelativeTrack(int offset);

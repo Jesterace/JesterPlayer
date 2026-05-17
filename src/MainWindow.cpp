@@ -8,9 +8,12 @@
 #include <QCheckBox>
 #include <QDir>
 #include <QDirIterator>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
@@ -82,7 +85,7 @@ static QString folderAlbumArtPath(const QString &trackPath)
 MainWindow::MainWindow(QWidget *parent)
     : QWidget(parent)
 {
-    setWindowTitle("JesterPlayer 0.9.0");
+    setWindowTitle("JesterPlayer 0.9.1");
     resize(1050, 760);
 
     settings = new QSettings("Jesterace", "JesterPlayer", this);
@@ -113,6 +116,14 @@ MainWindow::MainWindow(QWidget *parent)
     auto *rescanAction = fileMenu->addAction("Rescan Library");
     fileMenu->addSeparator();
     auto *quitAction = fileMenu->addAction("Quit");
+
+    chooseFolderAction->setShortcut(QKeySequence("Ctrl+O"));
+    rescanAction->setShortcut(QKeySequence("Ctrl+R"));
+    quitAction->setShortcut(QKeySequence("Ctrl+Q"));
+
+    auto *editMenu = menuBar->addMenu("Edit");
+    auto *focusSearchAction = editMenu->addAction("Focus Search");
+    focusSearchAction->setShortcut(QKeySequence::Find);
 
     auto *playbackMenu = menuBar->addMenu("Playback");
     auto *previousAction = playbackMenu->addAction("Previous");
@@ -276,6 +287,13 @@ MainWindow::MainWindow(QWidget *parent)
         QApplication::quit();
     });
 
+    connect(focusSearchAction, &QAction::triggered, this, [this](bool) {
+        if (searchEdit) {
+            searchEdit->setFocus();
+            searchEdit->selectAll();
+        }
+    });
+
     connect(previousAction, &QAction::triggered, this, [this](bool) {
         playRelativeTrack(-1);
     });
@@ -285,11 +303,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     connect(pauseResumeAction, &QAction::triggered, this, [this](bool) {
-        if (player->playbackState() == QMediaPlayer::PlayingState) {
-            player->pause();
-        } else {
-            player->play();
-        }
+        togglePauseResume();
     });
 
     connect(stopAction, &QAction::triggered, this, [this](bool) {
@@ -319,14 +333,14 @@ MainWindow::MainWindow(QWidget *parent)
         QMessageBox::about(
             this,
             "About JesterPlayer",
-            "JesterPlayer 0.9.0\n\n"
+            "JesterPlayer 0.9.1\n\n"
             "A simple local MP3 library player built by Jesterace.\n\n"
             "Features:\n"
             "- Split Artist / Album / Tracks library view\n"
             "- Search filter\n"
             "- MP3 tag reading with TagLib\n"
             "- Qt Multimedia playback\n"
-            "- Shuffle, Repeat One, seek, and volume memory"
+            "- Shuffle, Repeat One, seek, album art, and volume memory"
         );
     });
 
@@ -364,11 +378,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     connect(pauseButton, &QPushButton::clicked, this, [this]() {
-        if (player->playbackState() == QMediaPlayer::PlayingState) {
-            player->pause();
-        } else {
-            player->play();
-        }
+        togglePauseResume();
     });
 
     connect(stopButton, &QPushButton::clicked, this, [this]() {
@@ -453,6 +463,8 @@ MainWindow::MainWindow(QWidget *parent)
         }
     });
 
+    qApp->installEventFilter(this);
+
     musicFolder = settings->value("musicFolder").toString();
 
     if (!musicFolder.isEmpty() && QDir(musicFolder).exists()) {
@@ -465,6 +477,140 @@ MainWindow::MainWindow(QWidget *parent)
             }
         });
     }
+}
+
+
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    Q_UNUSED(watched);
+
+    if (!event || event->type() != QEvent::KeyPress) {
+        return QWidget::eventFilter(watched, event);
+    }
+
+    auto *keyEvent = static_cast<QKeyEvent *>(event);
+
+    QWidget *focused = QApplication::focusWidget();
+
+    // Do not steal normal typing from the search box.
+    if (qobject_cast<QLineEdit *>(focused)) {
+        return QWidget::eventFilter(watched, event);
+    }
+
+    if (keyEvent->modifiers() == Qt::NoModifier) {
+        switch (keyEvent->key()) {
+        case Qt::Key_Space:
+            togglePauseResume();
+            return true;
+
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+            playSelectedTrack();
+            return true;
+
+        case Qt::Key_N:
+            playNextTrack();
+            return true;
+
+        case Qt::Key_P:
+            playRelativeTrack(-1);
+            return true;
+
+        case Qt::Key_Left:
+            seekRelative(-10000);
+            return true;
+
+        case Qt::Key_Right:
+            seekRelative(10000);
+            return true;
+
+        default:
+            break;
+        }
+    }
+
+    return QWidget::eventFilter(watched, event);
+}
+
+void MainWindow::keyPressEvent(QKeyEvent *event)
+{
+    if (!event) {
+        return;
+    }
+
+    QWidget *focused = QApplication::focusWidget();
+
+    // Do not steal normal typing from the search box.
+    if (qobject_cast<QLineEdit *>(focused)) {
+        QWidget::keyPressEvent(event);
+        return;
+    }
+
+    if (event->modifiers() == Qt::NoModifier) {
+        switch (event->key()) {
+        case Qt::Key_Space:
+            togglePauseResume();
+            event->accept();
+            return;
+
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+            playSelectedTrack();
+            event->accept();
+            return;
+
+        case Qt::Key_N:
+            playNextTrack();
+            event->accept();
+            return;
+
+        case Qt::Key_P:
+            playRelativeTrack(-1);
+            event->accept();
+            return;
+
+        case Qt::Key_Left:
+            seekRelative(-10000);
+            event->accept();
+            return;
+
+        case Qt::Key_Right:
+            seekRelative(10000);
+            event->accept();
+            return;
+
+        default:
+            break;
+        }
+    }
+
+    QWidget::keyPressEvent(event);
+}
+
+void MainWindow::togglePauseResume()
+{
+    if (player->playbackState() == QMediaPlayer::PlayingState) {
+        player->pause();
+    } else {
+        player->play();
+    }
+}
+
+void MainWindow::seekRelative(qint64 deltaMs)
+{
+    qint64 target = player->position() + deltaMs;
+    qint64 duration = player->duration();
+
+    if (target < 0) {
+        target = 0;
+    }
+
+    if (duration > 0 && target > duration) {
+        target = duration;
+    }
+
+    player->setPosition(target);
 }
 
 void MainWindow::chooseMusicFolder()

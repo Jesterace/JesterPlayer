@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QAction>
 #include <QAudioOutput>
 #include <QCheckBox>
 #include <QDir>
@@ -9,6 +10,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMediaPlayer>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRandomGenerator>
@@ -164,7 +166,7 @@ class MainWindow : public QWidget
 public:
     MainWindow()
     {
-        setWindowTitle("JesterPlayer 0.8.1");
+        setWindowTitle("JesterPlayer 0.8.2");
         resize(1050, 760);
 
         settings = new QSettings("Jesterace", "JesterPlayer", this);
@@ -187,7 +189,31 @@ public:
 
         auto *mainLayout = new QVBoxLayout(this);
 
-        titleLabel = new QLabel("JesterPlayer 0.8.1 - MP3 Library Player");
+        auto *menuBar = new QMenuBar(this);
+        mainLayout->setMenuBar(menuBar);
+
+        auto *fileMenu = menuBar->addMenu("File");
+        auto *chooseFolderAction = fileMenu->addAction("Choose Music Folder");
+        auto *rescanAction = fileMenu->addAction("Rescan Library");
+        fileMenu->addSeparator();
+        auto *quitAction = fileMenu->addAction("Quit");
+
+        auto *playbackMenu = menuBar->addMenu("Playback");
+        auto *previousAction = playbackMenu->addAction("Previous");
+        auto *playSelectedAction = playbackMenu->addAction("Play Selected");
+        auto *pauseResumeAction = playbackMenu->addAction("Pause / Resume");
+        auto *stopAction = playbackMenu->addAction("Stop");
+        auto *nextAction = playbackMenu->addAction("Next");
+        playbackMenu->addSeparator();
+        auto *shuffleAction = playbackMenu->addAction("Shuffle");
+        auto *repeatOneAction = playbackMenu->addAction("Repeat One");
+        shuffleAction->setCheckable(true);
+        repeatOneAction->setCheckable(true);
+
+        auto *helpMenu = menuBar->addMenu("Help");
+        auto *aboutAction = helpMenu->addAction("About JesterPlayer");
+
+        titleLabel = new QLabel("JesterPlayer 0.8.2 - MP3 Library Player");
         titleLabel->setStyleSheet("font-size: 20px; font-weight: bold;");
 
         folderLabel = new QLabel("No music folder selected yet.");
@@ -222,6 +248,9 @@ public:
 
         shuffleCheck->setChecked(settings->value("shuffle", false).toBool());
         repeatOneCheck->setChecked(settings->value("repeatOne", false).toBool());
+
+        shuffleAction->setChecked(shuffleCheck->isChecked());
+        repeatOneAction->setChecked(repeatOneCheck->isChecked());
 
         volumeSlider = new QSlider(Qt::Horizontal);
         volumeSlider->setRange(0, 100);
@@ -262,6 +291,77 @@ public:
         mainLayout->addLayout(seekRow);
         mainLayout->addWidget(nowPlayingLabel);
         mainLayout->addWidget(statusLabel);
+
+        connect(chooseFolderAction, &QAction::triggered, this, [this](bool) {
+            chooseMusicFolder();
+        });
+
+        connect(rescanAction, &QAction::triggered, this, [this](bool) {
+            if (musicFolder.isEmpty()) {
+                QMessageBox::information(this, "No folder", "Choose a music folder first.");
+                return;
+            }
+
+            scanMusicFolder(musicFolder);
+        });
+
+        connect(quitAction, &QAction::triggered, this, [](bool) {
+            QApplication::quit();
+        });
+
+        connect(previousAction, &QAction::triggered, this, [this](bool) {
+            playRelativeTrack(-1);
+        });
+
+        connect(playSelectedAction, &QAction::triggered, this, [this](bool) {
+            playSelectedTrack();
+        });
+
+        connect(pauseResumeAction, &QAction::triggered, this, [this](bool) {
+            if (player->playbackState() == QMediaPlayer::PlayingState) {
+                player->pause();
+            } else {
+                player->play();
+            }
+        });
+
+        connect(stopAction, &QAction::triggered, this, [this](bool) {
+            player->stop();
+            positionSlider->setValue(0);
+            positionLabel->setText("0:00");
+            statusLabel->setText("Stopped.");
+        });
+
+        connect(nextAction, &QAction::triggered, this, [this](bool) {
+            playNextTrack();
+        });
+
+        connect(shuffleAction, &QAction::toggled, this, [this](bool checked) {
+            if (shuffleCheck) {
+                shuffleCheck->setChecked(checked);
+            }
+        });
+
+        connect(repeatOneAction, &QAction::toggled, this, [this](bool checked) {
+            if (repeatOneCheck) {
+                repeatOneCheck->setChecked(checked);
+            }
+        });
+
+        connect(aboutAction, &QAction::triggered, this, [this](bool) {
+            QMessageBox::about(
+                this,
+                "About JesterPlayer",
+                "JesterPlayer 0.8.2\n\n"
+                "A simple local MP3 library player built by Jesterace.\n\n"
+                "Features:\n"
+                "- Artist → Album → Tracks library view\n"
+                "- Search filter\n"
+                "- MP3 tag reading with TagLib\n"
+                "- Qt Multimedia playback\n"
+                "- Shuffle, Repeat One, seek, and volume memory"
+            );
+        });
 
         connect(chooseFolderButton, &QPushButton::clicked, this, [this]() {
             chooseMusicFolder();
@@ -312,12 +412,14 @@ public:
             settings->setValue("volume", value);
         });
 
-        connect(shuffleCheck, &QCheckBox::toggled, this, [this](bool checked) {
+        connect(shuffleCheck, &QCheckBox::toggled, this, [this, shuffleAction](bool checked) {
             settings->setValue("shuffle", checked);
+            shuffleAction->setChecked(checked);
         });
 
-        connect(repeatOneCheck, &QCheckBox::toggled, this, [this](bool checked) {
+        connect(repeatOneCheck, &QCheckBox::toggled, this, [this, repeatOneAction](bool checked) {
             settings->setValue("repeatOne", checked);
+            repeatOneAction->setChecked(checked);
         });
 
         connect(positionSlider, &QSlider::sliderPressed, this, [this]() {

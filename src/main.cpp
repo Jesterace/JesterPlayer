@@ -1,5 +1,6 @@
 #include <QApplication>
 #include <QAudioOutput>
+#include <QCheckBox>
 #include <QDir>
 #include <QDirIterator>
 #include <QFileDialog>
@@ -10,6 +11,7 @@
 #include <QMediaPlayer>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRandomGenerator>
 #include <QSettings>
 #include <QSlider>
 #include <QStringList>
@@ -162,7 +164,7 @@ class MainWindow : public QWidget
 public:
     MainWindow()
     {
-        setWindowTitle("JesterPlayer 0.7.1");
+        setWindowTitle("JesterPlayer 0.8.0");
         resize(1050, 760);
 
         settings = new QSettings("Jesterace", "JesterPlayer", this);
@@ -185,7 +187,7 @@ public:
 
         auto *mainLayout = new QVBoxLayout(this);
 
-        titleLabel = new QLabel("JesterPlayer 0.7.1 - MP3 Library Player");
+        titleLabel = new QLabel("JesterPlayer 0.8.0 - MP3 Library Player");
         titleLabel->setStyleSheet("font-size: 20px; font-weight: bold;");
 
         folderLabel = new QLabel("No music folder selected yet.");
@@ -215,6 +217,12 @@ public:
         auto *stopButton = new QPushButton("Stop");
         auto *nextButton = new QPushButton("Next");
 
+        shuffleCheck = new QCheckBox("Shuffle");
+        repeatOneCheck = new QCheckBox("Repeat One");
+
+        shuffleCheck->setChecked(settings->value("shuffle", false).toBool());
+        repeatOneCheck->setChecked(settings->value("repeatOne", false).toBool());
+
         volumeSlider = new QSlider(Qt::Horizontal);
         volumeSlider->setRange(0, 100);
         volumeSlider->setValue(savedVolume);
@@ -225,6 +233,8 @@ public:
         playbackRow->addWidget(pauseButton);
         playbackRow->addWidget(stopButton);
         playbackRow->addWidget(nextButton);
+        playbackRow->addWidget(shuffleCheck);
+        playbackRow->addWidget(repeatOneCheck);
         playbackRow->addStretch();
         playbackRow->addWidget(new QLabel("Volume"));
         playbackRow->addWidget(volumeSlider);
@@ -294,12 +304,20 @@ public:
         });
 
         connect(nextButton, &QPushButton::clicked, this, [this]() {
-            playRelativeTrack(1);
+            playNextTrack();
         });
 
         connect(volumeSlider, &QSlider::valueChanged, this, [this](int value) {
             audioOutput->setVolume(value / 100.0);
             settings->setValue("volume", value);
+        });
+
+        connect(shuffleCheck, &QCheckBox::toggled, this, [this](bool checked) {
+            settings->setValue("shuffle", checked);
+        });
+
+        connect(repeatOneCheck, &QCheckBox::toggled, this, [this](bool checked) {
+            settings->setValue("repeatOne", checked);
         });
 
         connect(positionSlider, &QSlider::sliderPressed, this, [this]() {
@@ -344,7 +362,11 @@ public:
 
         connect(player, &QMediaPlayer::mediaStatusChanged, this, [this](QMediaPlayer::MediaStatus status) {
             if (status == QMediaPlayer::EndOfMedia) {
-                playRelativeTrack(1);
+                if (repeatOneCheck && repeatOneCheck->isChecked()) {
+                    replayCurrentTrack();
+                } else {
+                    playNextTrack();
+                }
             }
         });
 
@@ -372,6 +394,8 @@ private:
     QLabel *durationLabel = nullptr;
     QLineEdit *searchEdit = nullptr;
     QTreeWidget *libraryTree = nullptr;
+    QCheckBox *shuffleCheck = nullptr;
+    QCheckBox *repeatOneCheck = nullptr;
     QSlider *volumeSlider = nullptr;
     QSlider *positionSlider = nullptr;
     QMediaPlayer *player = nullptr;
@@ -583,6 +607,61 @@ private:
         }
 
         playTrackItem(item);
+    }
+
+    QVector<QTreeWidgetItem *> visibleTrackItems() const
+    {
+        QVector<QTreeWidgetItem *> visible;
+
+        for (QTreeWidgetItem *item : trackItems) {
+            if (item && !item->isHidden()) {
+                visible.push_back(item);
+            }
+        }
+
+        return visible;
+    }
+
+    void replayCurrentTrack()
+    {
+        QTreeWidgetItem *current = libraryTree->currentItem();
+
+        if (!isTrackItem(current) || current->isHidden()) {
+            current = selectedPlayableTrack();
+        }
+
+        if (current) {
+            playTrackItem(current);
+        }
+    }
+
+    void playRandomVisibleTrack()
+    {
+        QVector<QTreeWidgetItem *> visible = visibleTrackItems();
+
+        if (visible.isEmpty()) {
+            QMessageBox::information(this, "No visible tracks", "Clear the search or choose a different search term.");
+            return;
+        }
+
+        int index = QRandomGenerator::global()->bounded(visible.size());
+
+        QTreeWidgetItem *current = libraryTree->currentItem();
+
+        if (visible.size() > 1 && visible.at(index) == current) {
+            index = (index + 1) % visible.size();
+        }
+
+        playTrackItem(visible.at(index));
+    }
+
+    void playNextTrack()
+    {
+        if (shuffleCheck && shuffleCheck->isChecked()) {
+            playRandomVisibleTrack();
+        } else {
+            playRelativeTrack(1);
+        }
     }
 
     void playRelativeTrack(int offset)

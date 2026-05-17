@@ -19,7 +19,9 @@
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QSlider>
+#include <QSplitter>
 #include <QStringList>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
@@ -31,13 +33,23 @@
 enum CustomRoles {
     PathRole = Qt::UserRole,
     SearchRole,
-    IsTrackRole
+    IsTrackRole,
+    ArtistKeyRole,
+    ArtistRole,
+    AlbumKeyRole,
+    AlbumRole,
+    TitleRole
 };
+
+static QString albumKeyForTrack(const TrackInfo &track)
+{
+    return QString("%1\t%2").arg(track.year).arg(track.album.toCaseFolded());
+}
 
 MainWindow::MainWindow(QWidget *parent)
     : QWidget(parent)
 {
-    setWindowTitle("JesterPlayer 0.8.4");
+    setWindowTitle("JesterPlayer 0.9.0");
     resize(1050, 760);
 
     settings = new QSettings("Jesterace", "JesterPlayer", this);
@@ -84,27 +96,43 @@ MainWindow::MainWindow(QWidget *parent)
     auto *helpMenu = menuBar->addMenu("Help");
     auto *aboutAction = helpMenu->addAction("About JesterPlayer");
 
-    titleLabel = new QLabel("JesterPlayer 0.8.4 - MP3 Library Player");
-    titleLabel->setStyleSheet("font-size: 20px; font-weight: bold;");
+    titleLabel = new QLabel("Nothing playing");
+    titleLabel->setStyleSheet("font-size: 24px; font-weight: bold;");
+    titleLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
     folderLabel = new QLabel("No music folder selected yet.");
-    nowPlayingLabel = new QLabel("Now playing: nothing");
+    nowPlayingLabel = new QLabel("Choose a track to start playback.");
+    nowPlayingLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
     searchEdit = new QLineEdit();
     searchEdit->setPlaceholderText("Search artist, album, title, or filename...");
 
-    libraryTree = new QTreeWidget();
-    libraryTree->setHeaderHidden(true);
-    libraryTree->setAlternatingRowColors(true);
+    artistTree = new QTreeWidget();
+    artistTree->setHeaderLabel("Artists");
+    artistTree->setAlternatingRowColors(true);
+    artistTree->setRootIsDecorated(false);
+    artistTree->setUniformRowHeights(true);
 
-    auto *topButtonRow = new QHBoxLayout();
+    albumTree = new QTreeWidget();
+    albumTree->setHeaderLabel("Albums");
+    albumTree->setAlternatingRowColors(true);
+    albumTree->setRootIsDecorated(false);
+    albumTree->setUniformRowHeights(true);
+
+    libraryTree = new QTreeWidget();
+    libraryTree->setHeaderLabel("Tracks");
+    libraryTree->setAlternatingRowColors(true);
+    libraryTree->setRootIsDecorated(false);
+    libraryTree->setUniformRowHeights(true);
+
+    auto *libraryButtonRow = new QHBoxLayout();
 
     auto *chooseFolderButton = new QPushButton("Choose Music Folder");
     auto *rescanButton = new QPushButton("Rescan");
 
-    topButtonRow->addWidget(chooseFolderButton);
-    topButtonRow->addWidget(rescanButton);
-    topButtonRow->addStretch();
+    libraryButtonRow->addWidget(chooseFolderButton);
+    libraryButtonRow->addWidget(rescanButton);
+    libraryButtonRow->addWidget(folderLabel, 1);
 
     auto *playbackRow = new QHBoxLayout();
 
@@ -153,14 +181,49 @@ MainWindow::MainWindow(QWidget *parent)
 
     statusLabel = new QLabel("Ready.");
 
-    mainLayout->addWidget(titleLabel);
-    mainLayout->addWidget(folderLabel);
-    mainLayout->addLayout(topButtonRow);
+    auto *headerWidget = new QWidget();
+    auto *headerLayout = new QHBoxLayout(headerWidget);
+    headerLayout->setContentsMargins(0, 0, 0, 0);
+
+    auto *headerLeftLayout = new QVBoxLayout();
+    headerLeftLayout->addWidget(titleLabel);
+    headerLeftLayout->addWidget(nowPlayingLabel);
+    headerLeftLayout->addStretch();
+    headerLeftLayout->addLayout(playbackRow);
+    headerLeftLayout->addLayout(seekRow);
+
+    auto *albumArtPlaceholder = new QLabel("Album\nArt");
+    albumArtPlaceholder->setAlignment(Qt::AlignCenter);
+    albumArtPlaceholder->setFixedSize(150, 150);
+    albumArtPlaceholder->setStyleSheet(
+        "QLabel {"
+        " background: palette(alternate-base);"
+        " border: 1px solid palette(mid);"
+        " color: palette(mid);"
+        " font-weight: bold;"
+        "}"
+    );
+
+    headerLayout->addLayout(headerLeftLayout, 1);
+    headerLayout->addWidget(albumArtPlaceholder);
+
+    auto *librarySplitter = new QSplitter(Qt::Horizontal);
+    librarySplitter->addWidget(artistTree);
+
+    auto *rightSplitter = new QSplitter(Qt::Vertical);
+    rightSplitter->addWidget(albumTree);
+    rightSplitter->addWidget(libraryTree);
+    rightSplitter->setStretchFactor(0, 1);
+    rightSplitter->setStretchFactor(1, 3);
+
+    librarySplitter->addWidget(rightSplitter);
+    librarySplitter->setStretchFactor(0, 1);
+    librarySplitter->setStretchFactor(1, 3);
+
+    mainLayout->addWidget(headerWidget);
     mainLayout->addWidget(searchEdit);
-    mainLayout->addWidget(libraryTree);
-    mainLayout->addLayout(playbackRow);
-    mainLayout->addLayout(seekRow);
-    mainLayout->addWidget(nowPlayingLabel);
+    mainLayout->addLayout(libraryButtonRow);
+    mainLayout->addWidget(librarySplitter, 1);
     mainLayout->addWidget(statusLabel);
 
     connect(chooseFolderAction, &QAction::triggered, this, [this](bool) {
@@ -223,10 +286,10 @@ MainWindow::MainWindow(QWidget *parent)
         QMessageBox::about(
             this,
             "About JesterPlayer",
-            "JesterPlayer 0.8.4\n\n"
+            "JesterPlayer 0.9.0\n\n"
             "A simple local MP3 library player built by Jesterace.\n\n"
             "Features:\n"
-            "- Artist → Album → Tracks library view\n"
+            "- Split Artist / Album / Tracks library view\n"
             "- Search filter\n"
             "- MP3 tag reading with TagLib\n"
             "- Qt Multimedia playback\n"
@@ -249,6 +312,14 @@ MainWindow::MainWindow(QWidget *parent)
 
     connect(searchEdit, &QLineEdit::textChanged, this, [this]() {
         applySearchFilter();
+    });
+
+    connect(artistTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *, QTreeWidgetItem *) {
+        refreshAlbumList();
+    });
+
+    connect(albumTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *, QTreeWidgetItem *) {
+        refreshTrackList();
     });
 
     connect(previousButton, &QPushButton::clicked, this, [this]() {
@@ -376,7 +447,10 @@ void MainWindow::chooseMusicFolder()
 
 void MainWindow::scanMusicFolder(const QString &folder)
 {
+    artistTree->clear();
+    albumTree->clear();
     libraryTree->clear();
+    libraryTracks.clear();
     trackItems.clear();
 
     folderLabel->setText("Music folder: " + folder);
@@ -397,46 +471,183 @@ void MainWindow::scanMusicFolder(const QString &folder)
 
     std::sort(tracks.begin(), tracks.end(), trackLessThan);
 
-    QString currentArtistKey;
-    QString currentAlbumKey;
+    libraryTracks = tracks;
+    refreshLibraryViews();
+}
 
-    QTreeWidgetItem *artistItem = nullptr;
-    QTreeWidgetItem *albumItem = nullptr;
+QString MainWindow::selectedArtistKey() const
+{
+    QTreeWidgetItem *item = artistTree ? artistTree->currentItem() : nullptr;
 
-    for (const TrackInfo &track : tracks) {
-        QString artistKey = track.artist.toCaseFolded();
-        QString albumKey = QString("%1\t%2").arg(track.year).arg(track.album.toCaseFolded());
+    return item ? item->data(0, ArtistKeyRole).toString() : QString();
+}
 
-        if (artistKey != currentArtistKey) {
-            artistItem = new QTreeWidgetItem(libraryTree);
+QString MainWindow::selectedAlbumKey() const
+{
+    QTreeWidgetItem *item = albumTree ? albumTree->currentItem() : nullptr;
+
+    return item ? item->data(0, AlbumKeyRole).toString() : QString();
+}
+
+bool MainWindow::trackMatchesSearch(const TrackInfo &track) const
+{
+    QString searchText;
+
+    if (searchEdit) {
+        searchText = searchEdit->text().trimmed();
+    }
+
+    return searchText.isEmpty()
+        || track.searchText.contains(searchText, Qt::CaseInsensitive)
+        || trackDisplayName(track).contains(searchText, Qt::CaseInsensitive);
+}
+
+void MainWindow::refreshLibraryViews()
+{
+    QString preferredArtistKey = selectedArtistKey();
+    QString preferredAlbumKey = selectedAlbumKey();
+
+    {
+        QSignalBlocker artistBlocker(artistTree);
+        artistTree->clear();
+
+        QString currentArtistKey;
+        QTreeWidgetItem *preferredArtistItem = nullptr;
+        QTreeWidgetItem *firstArtistItem = nullptr;
+        int shownTracks = 0;
+
+        for (const TrackInfo &track : libraryTracks) {
+            if (!trackMatchesSearch(track)) {
+                continue;
+            }
+
+            shownTracks++;
+
+            QString artistKey = track.artist.toCaseFolded();
+
+            if (artistKey == currentArtistKey) {
+                continue;
+            }
+
+            auto *artistItem = new QTreeWidgetItem(artistTree);
             artistItem->setText(0, track.artist);
+            artistItem->setData(0, ArtistKeyRole, artistKey);
+            artistItem->setData(0, ArtistRole, track.artist);
             artistItem->setData(0, IsTrackRole, false);
 
+            if (!firstArtistItem) {
+                firstArtistItem = artistItem;
+            }
+
+            if (artistKey == preferredArtistKey) {
+                preferredArtistItem = artistItem;
+            }
+
             currentArtistKey = artistKey;
-            currentAlbumKey.clear();
-            albumItem = nullptr;
         }
 
-        if (albumKey != currentAlbumKey) {
-            albumItem = new QTreeWidgetItem(artistItem);
+        artistTree->setCurrentItem(preferredArtistItem ? preferredArtistItem : firstArtistItem);
+
+        QString searchText = searchEdit ? searchEdit->text().trimmed() : QString();
+
+        if (searchText.isEmpty()) {
+            statusLabel->setText(QString("Found %1 MP3 file(s).").arg(libraryTracks.size()));
+        } else {
+            statusLabel->setText(QString("Showing %1 of %2 track(s).").arg(shownTracks).arg(libraryTracks.size()));
+        }
+    }
+
+    refreshAlbumList(preferredAlbumKey);
+}
+
+void MainWindow::refreshAlbumList(const QString &preferredAlbumKey)
+{
+    QString artistKey = selectedArtistKey();
+
+    {
+        QSignalBlocker albumBlocker(albumTree);
+        albumTree->clear();
+
+        if (artistKey.isEmpty()) {
+            refreshTrackList();
+            return;
+        }
+
+        QString currentAlbumKey;
+        QTreeWidgetItem *preferredAlbumItem = nullptr;
+        QTreeWidgetItem *firstAlbumItem = nullptr;
+
+        for (const TrackInfo &track : libraryTracks) {
+            if (track.artist.toCaseFolded() != artistKey || !trackMatchesSearch(track)) {
+                continue;
+            }
+
+            QString albumKey = albumKeyForTrack(track);
+
+            if (albumKey == currentAlbumKey) {
+                continue;
+            }
+
+            auto *albumItem = new QTreeWidgetItem(albumTree);
             albumItem->setText(0, albumDisplayName(track));
+            albumItem->setData(0, AlbumKeyRole, albumKey);
+            albumItem->setData(0, AlbumRole, albumDisplayName(track));
             albumItem->setData(0, IsTrackRole, false);
+
+            if (!firstAlbumItem) {
+                firstAlbumItem = albumItem;
+            }
+
+            if (albumKey == preferredAlbumKey) {
+                preferredAlbumItem = albumItem;
+            }
 
             currentAlbumKey = albumKey;
         }
 
-        auto *trackItem = new QTreeWidgetItem(albumItem);
+        albumTree->setCurrentItem(preferredAlbumItem ? preferredAlbumItem : firstAlbumItem);
+    }
+
+    refreshTrackList();
+}
+
+void MainWindow::refreshTrackList()
+{
+    QString artistKey = selectedArtistKey();
+    QString albumKey = selectedAlbumKey();
+
+    libraryTree->clear();
+    trackItems.clear();
+
+    if (artistKey.isEmpty() || albumKey.isEmpty()) {
+        return;
+    }
+
+    for (const TrackInfo &track : libraryTracks) {
+        if (track.artist.toCaseFolded() != artistKey
+            || albumKeyForTrack(track) != albumKey
+            || !trackMatchesSearch(track)) {
+            continue;
+        }
+
+        auto *trackItem = new QTreeWidgetItem(libraryTree);
         trackItem->setText(0, trackDisplayName(track));
         trackItem->setToolTip(0, track.path);
         trackItem->setData(0, PathRole, track.path);
         trackItem->setData(0, SearchRole, track.searchText);
         trackItem->setData(0, IsTrackRole, true);
+        trackItem->setData(0, ArtistKeyRole, track.artist.toCaseFolded());
+        trackItem->setData(0, ArtistRole, track.artist);
+        trackItem->setData(0, AlbumKeyRole, albumKeyForTrack(track));
+        trackItem->setData(0, AlbumRole, albumDisplayName(track));
+        trackItem->setData(0, TitleRole, track.title);
 
         trackItems.push_back(trackItem);
     }
 
-    libraryTree->collapseAll();
-    applySearchFilter();
+    if (!trackItems.isEmpty()) {
+        libraryTree->setCurrentItem(trackItems.first());
+    }
 }
 
 bool MainWindow::isTrackItem(QTreeWidgetItem *item) const
@@ -499,53 +710,7 @@ QTreeWidgetItem *MainWindow::selectedPlayableTrack() const
 
 void MainWindow::applySearchFilter()
 {
-    QString searchText;
-
-    if (searchEdit) {
-        searchText = searchEdit->text().trimmed();
-    }
-
-    int shownTracks = 0;
-
-    for (int artistIndex = 0; artistIndex < libraryTree->topLevelItemCount(); ++artistIndex) {
-        QTreeWidgetItem *artistItem = libraryTree->topLevelItem(artistIndex);
-        bool artistHasVisibleTracks = false;
-
-        for (int albumIndex = 0; albumIndex < artistItem->childCount(); ++albumIndex) {
-            QTreeWidgetItem *albumItem = artistItem->child(albumIndex);
-            bool albumHasVisibleTracks = false;
-
-            for (int trackIndex = 0; trackIndex < albumItem->childCount(); ++trackIndex) {
-                QTreeWidgetItem *trackItem = albumItem->child(trackIndex);
-
-                QString haystack = trackItem->data(0, SearchRole).toString();
-
-                bool matches = searchText.isEmpty()
-                    || haystack.contains(searchText, Qt::CaseInsensitive)
-                    || trackItem->text(0).contains(searchText, Qt::CaseInsensitive);
-
-                trackItem->setHidden(!matches);
-
-                if (matches) {
-                    shownTracks++;
-                    albumHasVisibleTracks = true;
-                    artistHasVisibleTracks = true;
-                }
-            }
-
-            albumItem->setHidden(!albumHasVisibleTracks);
-        }
-
-        artistItem->setHidden(!artistHasVisibleTracks);
-    }
-
-    if (searchText.isEmpty()) {
-        libraryTree->collapseAll();
-        statusLabel->setText(QString("Found %1 MP3 file(s).").arg(trackItems.size()));
-    } else {
-        libraryTree->expandAll();
-        statusLabel->setText(QString("Showing %1 of %2 track(s).").arg(shownTracks).arg(trackItems.size()));
-    }
+    refreshLibraryViews();
 }
 
 QVector<QTreeWidgetItem *> MainWindow::visibleTrackItems() const
@@ -683,20 +848,21 @@ void MainWindow::playTrackItem(QTreeWidgetItem *item)
     player->setSource(QUrl::fromLocalFile(path));
     player->play();
 
-    QString artist = item->parent() && item->parent()->parent()
-        ? item->parent()->parent()->text(0)
-        : "";
+    QString artist = item->data(0, ArtistRole).toString();
+    QString album = item->data(0, AlbumRole).toString();
+    QString title = item->data(0, TitleRole).toString();
 
-    QString album = item->parent()
-        ? item->parent()->text(0)
-        : "";
-
-    QString display = item->text(0);
-
-    if (!artist.isEmpty() && !album.isEmpty()) {
-        display = artist + " / " + album + " / " + display;
+    if (title.isEmpty()) {
+        title = item->text(0);
     }
 
-    nowPlayingLabel->setText("Now playing: " + display);
+    titleLabel->setText(title);
+
+    if (!artist.isEmpty() && !album.isEmpty()) {
+        nowPlayingLabel->setText(artist + " - " + album);
+    } else {
+        nowPlayingLabel->setText("Now playing");
+    }
+
     statusLabel->setText("Playing.");
 }

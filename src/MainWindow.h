@@ -1,5 +1,7 @@
 #pragma once
 
+#include "TrackInfo.h"
+
 #include <QVector>
 #include <QString>
 #include <QWidget>
@@ -28,6 +30,8 @@ private:
     QLabel *positionLabel = nullptr;
     QLabel *durationLabel = nullptr;
     QLineEdit *searchEdit = nullptr;
+    QTreeWidget *artistTree = nullptr;
+    QTreeWidget *albumTree = nullptr;
     QTreeWidget *libraryTree = nullptr;
     QCheckBox *shuffleCheck = nullptr;
     QCheckBox *repeatOneCheck = nullptr;
@@ -35,6 +39,7 @@ private:
     QSlider *positionSlider = nullptr;
     QMediaPlayer *player = nullptr;
     QAudioOutput *audioOutput = nullptr;
+    QVector<TrackInfo> libraryTracks;
     QVector<QTreeWidgetItem *> trackItems;
     QString musicFolder;
     qint64 durationMs = 0;
@@ -42,6 +47,12 @@ private:
 
     void chooseMusicFolder();
     void scanMusicFolder(const QString &folder);
+    QString selectedArtistKey() const;
+    QString selectedAlbumKey() const;
+    bool trackMatchesSearch(const TrackInfo &track) const;
+    void refreshLibraryViews();
+    void refreshAlbumList(const QString &preferredAlbumKey = QString());
+    void refreshTrackList();
     bool isTrackItem(QTreeWidgetItem *item) const;
     QTreeWidgetItem *firstVisibleTrackUnder(QTreeWidgetItem *root) const;
     QTreeWidgetItem *firstVisibleTrack() const;

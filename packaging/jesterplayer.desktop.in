@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=JesterPlayer
+Comment=Local MP3 library player
+Exec=@CMAKE_INSTALL_PREFIX@/bin/jesterplayer
+Icon=jesterplayer
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupNotify=true

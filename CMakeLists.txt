@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(JesterPlayer VERSION 0.8.2 LANGUAGES CXX)
+project(JesterPlayer VERSION 0.8.3 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,3 +16,21 @@ add_executable(jesterplayer
 target_include_directories(jesterplayer PRIVATE ${TAGLIB_INCLUDE_DIRS})
 target_link_libraries(jesterplayer PRIVATE Qt6::Widgets Qt6::Multimedia ${TAGLIB_LIBRARIES})
 target_compile_options(jesterplayer PRIVATE ${TAGLIB_CFLAGS_OTHER})
+
+configure_file(
+    packaging/jesterplayer.desktop.in
+    ${CMAKE_BINARY_DIR}/jesterplayer.desktop
+    @ONLY
+)
+
+install(TARGETS jesterplayer
+    RUNTIME DESTINATION bin
+)
+
+install(FILES ${CMAKE_BINARY_DIR}/jesterplayer.desktop
+    DESTINATION share/applications
+)
+
+install(FILES icons/jesterplayer.svg
+    DESTINATION share/icons/hicolor/scalable/apps
+)

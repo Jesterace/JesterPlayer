@@ -517,6 +517,14 @@ void MainWindow::refreshLibraryViews()
     QString preferredArtistKey = selectedArtistKey();
     QString preferredAlbumKey = selectedAlbumKey();
 
+    if (preferredArtistKey.isEmpty() && settings) {
+        preferredArtistKey = settings->value("lastArtistKey").toString();
+    }
+
+    if (preferredAlbumKey.isEmpty() && settings) {
+        preferredAlbumKey = settings->value("lastAlbumKey").toString();
+    }
+
     {
         QSignalBlocker artistBlocker(artistTree);
         artistTree->clear();
@@ -625,6 +633,8 @@ void MainWindow::refreshTrackList()
 {
     QString artistKey = selectedArtistKey();
     QString albumKey = selectedAlbumKey();
+    QString preferredTrackPath = settings ? settings->value("lastTrackPath").toString() : QString();
+    QTreeWidgetItem *preferredTrackItem = nullptr;
 
     libraryTree->clear();
     trackItems.clear();
@@ -653,10 +663,14 @@ void MainWindow::refreshTrackList()
         trackItem->setData(0, TitleRole, track.title);
 
         trackItems.push_back(trackItem);
+
+        if (!preferredTrackPath.isEmpty() && track.path == preferredTrackPath) {
+            preferredTrackItem = trackItem;
+        }
     }
 
     if (!trackItems.isEmpty()) {
-        libraryTree->setCurrentItem(trackItems.first());
+        libraryTree->setCurrentItem(preferredTrackItem ? preferredTrackItem : trackItems.first());
     }
 }
 
@@ -849,6 +863,12 @@ void MainWindow::playTrackItem(QTreeWidgetItem *item)
 
     libraryTree->setCurrentItem(item);
     libraryTree->scrollToItem(item);
+
+    if (settings) {
+        settings->setValue("lastArtistKey", item->data(0, ArtistKeyRole).toString());
+        settings->setValue("lastAlbumKey", item->data(0, AlbumKeyRole).toString());
+        settings->setValue("lastTrackPath", path);
+    }
 
     positionSlider->setValue(0);
     positionLabel->setText("0:00");

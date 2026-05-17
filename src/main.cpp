@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMediaPlayer>
 #include <QMessageBox>
@@ -93,7 +94,7 @@ class MainWindow : public QWidget
 public:
     MainWindow()
     {
-        setWindowTitle("JesterPlayer 0.5.1");
+        setWindowTitle("JesterPlayer 0.6");
         resize(1000, 740);
 
         settings = new QSettings("Jesterace", "JesterPlayer", this);
@@ -105,11 +106,15 @@ public:
 
         auto *mainLayout = new QVBoxLayout(this);
 
-        titleLabel = new QLabel("JesterPlayer 0.5.1 - MP3 Library Player");
+        titleLabel = new QLabel("JesterPlayer 0.6 - MP3 Library Player");
         titleLabel->setStyleSheet("font-size: 20px; font-weight: bold;");
 
         folderLabel = new QLabel("No music folder selected yet.");
         nowPlayingLabel = new QLabel("Now playing: nothing");
+
+        searchEdit = new QLineEdit();
+        searchEdit->setPlaceholderText("Search artist, album, title, or filename...");
+
         trackList = new QListWidget();
 
         auto *topButtonRow = new QHBoxLayout();
@@ -160,6 +165,7 @@ public:
         mainLayout->addWidget(titleLabel);
         mainLayout->addWidget(folderLabel);
         mainLayout->addLayout(topButtonRow);
+        mainLayout->addWidget(searchEdit);
         mainLayout->addWidget(trackList);
         mainLayout->addLayout(playbackRow);
         mainLayout->addLayout(seekRow);
@@ -177,6 +183,10 @@ public:
             }
 
             scanMusicFolder(musicFolder);
+        });
+
+        connect(searchEdit, &QLineEdit::textChanged, this, [this]() {
+            applySearchFilter();
         });
 
         connect(previousButton, &QPushButton::clicked, this, [this]() {
@@ -281,6 +291,7 @@ private:
     QLabel *nowPlayingLabel = nullptr;
     QLabel *positionLabel = nullptr;
     QLabel *durationLabel = nullptr;
+    QLineEdit *searchEdit = nullptr;
     QListWidget *trackList = nullptr;
     QSlider *volumeSlider = nullptr;
     QSlider *positionSlider = nullptr;
@@ -341,7 +352,43 @@ private:
             trackList->addItem(item);
         }
 
-        statusLabel->setText(QString("Found %1 MP3 file(s).").arg(tracks.size()));
+        applySearchFilter();
+    }
+
+    void applySearchFilter()
+    {
+        QString searchText;
+
+        if (searchEdit) {
+            searchText = searchEdit->text().trimmed();
+        }
+
+        int total = trackList->count();
+        int shown = 0;
+
+        for (int i = 0; i < total; ++i) {
+            auto *item = trackList->item(i);
+
+            if (!item) {
+                continue;
+            }
+
+            bool matches = searchText.isEmpty()
+                || item->text().contains(searchText, Qt::CaseInsensitive)
+                || item->toolTip().contains(searchText, Qt::CaseInsensitive);
+
+            item->setHidden(!matches);
+
+            if (matches) {
+                shown++;
+            }
+        }
+
+        if (searchText.isEmpty()) {
+            statusLabel->setText(QString("Found %1 MP3 file(s).").arg(total));
+        } else {
+            statusLabel->setText(QString("Showing %1 of %2 track(s).").arg(shown).arg(total));
+        }
     }
 
     void playSelectedTrack()
@@ -365,15 +412,37 @@ private:
             return;
         }
 
-        int row = trackList->currentRow();
+        int visibleCount = 0;
 
-        if (row < 0) {
-            row = 0;
-        } else {
-            row = (row + offset + count) % count;
+        for (int i = 0; i < count; ++i) {
+            auto *item = trackList->item(i);
+
+            if (item && !item->isHidden()) {
+                visibleCount++;
+            }
         }
 
-        playTrackAtRow(row);
+        if (visibleCount == 0) {
+            QMessageBox::information(this, "No visible tracks", "Clear the search or choose a different search term.");
+            return;
+        }
+
+        int row = trackList->currentRow();
+
+        if (row < 0 || !trackList->item(row) || trackList->item(row)->isHidden()) {
+            row = offset >= 0 ? -1 : 0;
+        }
+
+        for (int i = 0; i < count; ++i) {
+            row = (row + offset + count) % count;
+
+            auto *item = trackList->item(row);
+
+            if (item && !item->isHidden()) {
+                playTrackAtRow(row);
+                return;
+            }
+        }
     }
 
     void playTrackAtRow(int row)

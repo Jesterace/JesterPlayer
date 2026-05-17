@@ -7,15 +7,17 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMediaPlayer>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
 #include <QSlider>
 #include <QStringList>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QVector>
 #include <QWidget>
 
 #include <fileref.h>
@@ -23,6 +25,23 @@
 #include <tstring.h>
 
 #include <algorithm>
+
+enum CustomRoles {
+    PathRole = Qt::UserRole,
+    SearchRole,
+    IsTrackRole
+};
+
+struct TrackInfo {
+    QString path;
+    QString relativePath;
+    QString artist;
+    QString album;
+    QString title;
+    unsigned int track = 0;
+    unsigned int year = 0;
+    QString searchText;
+};
 
 static QString tagToQString(const TagLib::String &value)
 {
@@ -40,53 +59,102 @@ static QString formatTime(qint64 ms)
         .arg(seconds, 2, 10, QChar('0'));
 }
 
-static QString trackDisplayName(const QString &path, const QString &baseFolder)
+static QString albumDisplayName(const TrackInfo &track)
 {
+    if (track.year > 0 && track.album != "Unknown Album") {
+        return QString("%1 - %2").arg(track.year).arg(track.album);
+    }
+
+    return track.album;
+}
+
+static QString trackDisplayName(const TrackInfo &track)
+{
+    if (track.track > 0) {
+        return QString("%1. %2")
+            .arg(track.track, 2, 10, QChar('0'))
+            .arg(track.title);
+    }
+
+    return track.title;
+}
+
+static TrackInfo readTrackInfo(const QString &path, const QString &baseFolder)
+{
+    TrackInfo info;
+    info.path = path;
+
+    QDir baseDir(baseFolder);
+    info.relativePath = baseDir.relativeFilePath(path);
+
+    QFileInfo fileInfo(path);
+
+    info.artist = "Unknown Artist";
+    info.album = "Unknown Album";
+    info.title = fileInfo.completeBaseName();
+
     QByteArray pathBytes = path.toUtf8();
     TagLib::FileRef file(pathBytes.constData());
 
-    QDir baseDir(baseFolder);
-    QString fallback = baseDir.relativeFilePath(path);
+    if (!file.isNull() && file.tag()) {
+        TagLib::Tag *tag = file.tag();
 
-    if (file.isNull() || !file.tag()) {
-        return fallback;
+        QString artist = tagToQString(tag->artist());
+        QString album = tagToQString(tag->album());
+        QString title = tagToQString(tag->title());
+
+        if (!artist.isEmpty()) {
+            info.artist = artist;
+        }
+
+        if (!album.isEmpty()) {
+            info.album = album;
+        }
+
+        if (!title.isEmpty()) {
+            info.title = title;
+        }
+
+        info.track = tag->track();
+        info.year = tag->year();
     }
 
-    TagLib::Tag *tag = file.tag();
+    info.searchText = QString("%1\n%2\n%3\n%4\n%5")
+        .arg(info.artist)
+        .arg(info.album)
+        .arg(info.title)
+        .arg(info.relativePath)
+        .arg(info.path);
 
-    QString artist = tagToQString(tag->artist());
-    QString album = tagToQString(tag->album());
-    QString title = tagToQString(tag->title());
-    unsigned int track = tag->track();
-    unsigned int year = tag->year();
+    return info;
+}
 
-    if (title.isEmpty()) {
-        title = QFileInfo(path).completeBaseName();
+static bool trackLessThan(const TrackInfo &a, const TrackInfo &b)
+{
+    int artistCompare = QString::localeAwareCompare(a.artist.toCaseFolded(), b.artist.toCaseFolded());
+    if (artistCompare != 0) {
+        return artistCompare < 0;
     }
 
-    QStringList parts;
-
-    if (!artist.isEmpty()) {
-        parts << artist;
+    if (a.year != b.year) {
+        return a.year < b.year;
     }
 
-    if (year > 0 && !album.isEmpty()) {
-        parts << QString("%1 - %2").arg(year).arg(album);
-    } else if (!album.isEmpty()) {
-        parts << album;
+    int albumCompare = QString::localeAwareCompare(a.album.toCaseFolded(), b.album.toCaseFolded());
+    if (albumCompare != 0) {
+        return albumCompare < 0;
     }
 
-    QString trackTitle;
-
-    if (track > 0) {
-        trackTitle = QString("%1. %2").arg(track, 2, 10, QChar('0')).arg(title);
-    } else {
-        trackTitle = title;
+    if (a.track != b.track) {
+        return a.track < b.track;
     }
 
-    parts << trackTitle;
+    int titleCompare = QString::localeAwareCompare(a.title.toCaseFolded(), b.title.toCaseFolded());
+    if (titleCompare != 0) {
+        return titleCompare < 0;
+    }
 
-    return parts.join(" / ");
+    return QString::localeAwareCompare(a.relativePath.toCaseFolded(), b.relativePath.toCaseFolded()) < 0;
 }
 
 class MainWindow : public QWidget
@@ -94,8 +162,8 @@ class MainWindow : public QWidget
 public:
     MainWindow()
     {
-        setWindowTitle("JesterPlayer 0.6");
-        resize(1000, 740);
+        setWindowTitle("JesterPlayer 0.7");
+        resize(1050, 760);
 
         settings = new QSettings("Jesterace", "JesterPlayer", this);
 
@@ -106,7 +174,7 @@ public:
 
         auto *mainLayout = new QVBoxLayout(this);
 
-        titleLabel = new QLabel("JesterPlayer 0.6 - MP3 Library Player");
+        titleLabel = new QLabel("JesterPlayer 0.7 - MP3 Library Player");
         titleLabel->setStyleSheet("font-size: 20px; font-weight: bold;");
 
         folderLabel = new QLabel("No music folder selected yet.");
@@ -115,7 +183,9 @@ public:
         searchEdit = new QLineEdit();
         searchEdit->setPlaceholderText("Search artist, album, title, or filename...");
 
-        trackList = new QListWidget();
+        libraryTree = new QTreeWidget();
+        libraryTree->setHeaderHidden(true);
+        libraryTree->setAlternatingRowColors(true);
 
         auto *topButtonRow = new QHBoxLayout();
 
@@ -166,7 +236,7 @@ public:
         mainLayout->addWidget(folderLabel);
         mainLayout->addLayout(topButtonRow);
         mainLayout->addWidget(searchEdit);
-        mainLayout->addWidget(trackList);
+        mainLayout->addWidget(libraryTree);
         mainLayout->addLayout(playbackRow);
         mainLayout->addLayout(seekRow);
         mainLayout->addWidget(nowPlayingLabel);
@@ -233,16 +303,13 @@ public:
             userSeeking = false;
         });
 
-        connect(trackList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *) {
+        connect(libraryTree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *, int) {
             playSelectedTrack();
         });
 
         connect(player, &QMediaPlayer::durationChanged, this, [this](qint64 duration) {
             durationMs = duration;
-
-            int sliderMax = static_cast<int>(duration);
-            positionSlider->setRange(0, sliderMax);
-
+            positionSlider->setRange(0, static_cast<int>(duration));
             durationLabel->setText(formatTime(duration));
         });
 
@@ -292,11 +359,12 @@ private:
     QLabel *positionLabel = nullptr;
     QLabel *durationLabel = nullptr;
     QLineEdit *searchEdit = nullptr;
-    QListWidget *trackList = nullptr;
+    QTreeWidget *libraryTree = nullptr;
     QSlider *volumeSlider = nullptr;
     QSlider *positionSlider = nullptr;
     QMediaPlayer *player = nullptr;
     QAudioOutput *audioOutput = nullptr;
+    QVector<QTreeWidgetItem *> trackItems;
     QString musicFolder;
     qint64 durationMs = 0;
     bool userSeeking = false;
@@ -320,12 +388,13 @@ private:
 
     void scanMusicFolder(const QString &folder)
     {
-        trackList->clear();
+        libraryTree->clear();
+        trackItems.clear();
 
         folderLabel->setText("Music folder: " + folder);
         statusLabel->setText("Scanning tags...");
 
-        QStringList tracks;
+        QVector<TrackInfo> tracks;
 
         QDirIterator it(
             folder,
@@ -335,24 +404,109 @@ private:
         );
 
         while (it.hasNext()) {
-            tracks << it.next();
+            tracks.push_back(readTrackInfo(it.next(), folder));
         }
 
-        std::sort(tracks.begin(), tracks.end(), [](const QString &a, const QString &b) {
-            return QString::localeAwareCompare(a, b) < 0;
-        });
+        std::sort(tracks.begin(), tracks.end(), trackLessThan);
 
-        for (const QString &path : tracks) {
-            QString displayName = trackDisplayName(path, folder);
+        QString currentArtistKey;
+        QString currentAlbumKey;
 
-            auto *item = new QListWidgetItem(displayName);
-            item->setToolTip(path);
-            item->setData(Qt::UserRole, path);
+        QTreeWidgetItem *artistItem = nullptr;
+        QTreeWidgetItem *albumItem = nullptr;
 
-            trackList->addItem(item);
+        for (const TrackInfo &track : tracks) {
+            QString artistKey = track.artist.toCaseFolded();
+            QString albumKey = QString("%1\t%2").arg(track.year).arg(track.album.toCaseFolded());
+
+            if (artistKey != currentArtistKey) {
+                artistItem = new QTreeWidgetItem(libraryTree);
+                artistItem->setText(0, track.artist);
+                artistItem->setData(0, IsTrackRole, false);
+
+                currentArtistKey = artistKey;
+                currentAlbumKey.clear();
+                albumItem = nullptr;
+            }
+
+            if (albumKey != currentAlbumKey) {
+                albumItem = new QTreeWidgetItem(artistItem);
+                albumItem->setText(0, albumDisplayName(track));
+                albumItem->setData(0, IsTrackRole, false);
+
+                currentAlbumKey = albumKey;
+            }
+
+            auto *trackItem = new QTreeWidgetItem(albumItem);
+            trackItem->setText(0, trackDisplayName(track));
+            trackItem->setToolTip(0, track.path);
+            trackItem->setData(0, PathRole, track.path);
+            trackItem->setData(0, SearchRole, track.searchText);
+            trackItem->setData(0, IsTrackRole, true);
+
+            trackItems.push_back(trackItem);
         }
 
+        libraryTree->expandToDepth(1);
         applySearchFilter();
+    }
+
+    bool isTrackItem(QTreeWidgetItem *item) const
+    {
+        return item && item->data(0, IsTrackRole).toBool();
+    }
+
+    QTreeWidgetItem *firstVisibleTrackUnder(QTreeWidgetItem *root) const
+    {
+        if (!root || root->isHidden()) {
+            return nullptr;
+        }
+
+        if (isTrackItem(root)) {
+            return root;
+        }
+
+        for (int i = 0; i < root->childCount(); ++i) {
+            QTreeWidgetItem *found = firstVisibleTrackUnder(root->child(i));
+
+            if (found) {
+                return found;
+            }
+        }
+
+        return nullptr;
+    }
+
+    QTreeWidgetItem *firstVisibleTrack() const
+    {
+        for (QTreeWidgetItem *item : trackItems) {
+            if (item && !item->isHidden()) {
+                return item;
+            }
+        }
+
+        return nullptr;
+    }
+
+    QTreeWidgetItem *selectedPlayableTrack() const
+    {
+        QTreeWidgetItem *item = libraryTree->currentItem();
+
+        if (!item) {
+            return firstVisibleTrack();
+        }
+
+        if (isTrackItem(item) && !item->isHidden()) {
+            return item;
+        }
+
+        QTreeWidgetItem *childTrack = firstVisibleTrackUnder(item);
+
+        if (childTrack) {
+            return childTrack;
+        }
+
+        return firstVisibleTrack();
     }
 
     void applySearchFilter()
@@ -363,60 +517,72 @@ private:
             searchText = searchEdit->text().trimmed();
         }
 
-        int total = trackList->count();
-        int shown = 0;
+        int shownTracks = 0;
 
-        for (int i = 0; i < total; ++i) {
-            auto *item = trackList->item(i);
+        for (int artistIndex = 0; artistIndex < libraryTree->topLevelItemCount(); ++artistIndex) {
+            QTreeWidgetItem *artistItem = libraryTree->topLevelItem(artistIndex);
+            bool artistHasVisibleTracks = false;
 
-            if (!item) {
-                continue;
+            for (int albumIndex = 0; albumIndex < artistItem->childCount(); ++albumIndex) {
+                QTreeWidgetItem *albumItem = artistItem->child(albumIndex);
+                bool albumHasVisibleTracks = false;
+
+                for (int trackIndex = 0; trackIndex < albumItem->childCount(); ++trackIndex) {
+                    QTreeWidgetItem *trackItem = albumItem->child(trackIndex);
+
+                    QString haystack = trackItem->data(0, SearchRole).toString();
+
+                    bool matches = searchText.isEmpty()
+                        || haystack.contains(searchText, Qt::CaseInsensitive)
+                        || trackItem->text(0).contains(searchText, Qt::CaseInsensitive);
+
+                    trackItem->setHidden(!matches);
+
+                    if (matches) {
+                        shownTracks++;
+                        albumHasVisibleTracks = true;
+                        artistHasVisibleTracks = true;
+                    }
+                }
+
+                albumItem->setHidden(!albumHasVisibleTracks);
             }
 
-            bool matches = searchText.isEmpty()
-                || item->text().contains(searchText, Qt::CaseInsensitive)
-                || item->toolTip().contains(searchText, Qt::CaseInsensitive);
-
-            item->setHidden(!matches);
-
-            if (matches) {
-                shown++;
-            }
+            artistItem->setHidden(!artistHasVisibleTracks);
         }
 
         if (searchText.isEmpty()) {
-            statusLabel->setText(QString("Found %1 MP3 file(s).").arg(total));
+            libraryTree->collapseAll();
+            libraryTree->expandToDepth(1);
+            statusLabel->setText(QString("Found %1 MP3 file(s).").arg(trackItems.size()));
         } else {
-            statusLabel->setText(QString("Showing %1 of %2 track(s).").arg(shown).arg(total));
+            libraryTree->expandAll();
+            statusLabel->setText(QString("Showing %1 of %2 track(s).").arg(shownTracks).arg(trackItems.size()));
         }
     }
 
     void playSelectedTrack()
     {
-        int row = trackList->currentRow();
+        QTreeWidgetItem *item = selectedPlayableTrack();
 
-        if (row < 0) {
+        if (!item) {
             QMessageBox::information(this, "No track selected", "Select a track first.");
             return;
         }
 
-        playTrackAtRow(row);
+        playTrackItem(item);
     }
 
     void playRelativeTrack(int offset)
     {
-        int count = trackList->count();
-
-        if (count == 0) {
+        if (trackItems.isEmpty()) {
             QMessageBox::information(this, "No tracks", "Choose a music folder first.");
             return;
         }
 
         int visibleCount = 0;
 
-        for (int i = 0; i < count; ++i) {
-            auto *item = trackList->item(i);
-
+        for (QTreeWidgetItem *item : trackItems) {
             if (item && !item->isHidden()) {
                 visibleCount++;
             }
@@ -427,44 +593,45 @@ private:
             return;
         }
 
-        int row = trackList->currentRow();
+        QTreeWidgetItem *current = libraryTree->currentItem();
 
-        if (row < 0 || !trackList->item(row) || trackList->item(row)->isHidden()) {
-            row = offset >= 0 ? -1 : 0;
+        if (!isTrackItem(current) || current->isHidden()) {
+            current = selectedPlayableTrack();
         }
 
-        for (int i = 0; i < count; ++i) {
-            row = (row + offset + count) % count;
+        int index = trackItems.indexOf(current);
 
-            auto *item = trackList->item(row);
+        if (index < 0) {
+            index = offset >= 0 ? -1 : trackItems.size();
+        }
 
-            if (item && !item->isHidden()) {
-                playTrackAtRow(row);
+        for (int i = 0; i < trackItems.size(); ++i) {
+            index = (index + offset + trackItems.size()) % trackItems.size();
+
+            QTreeWidgetItem *candidate = trackItems.at(index);
+
+            if (candidate && !candidate->isHidden()) {
+                playTrackItem(candidate);
                 return;
             }
         }
     }
 
-    void playTrackAtRow(int row)
+    void playTrackItem(QTreeWidgetItem *item)
     {
-        if (row < 0 || row >= trackList->count()) {
+        if (!item || !isTrackItem(item)) {
             return;
         }
 
-        auto *item = trackList->item(row);
-
-        if (!item) {
-            return;
-        }
-
-        QString path = item->data(Qt::UserRole).toString();
+        QString path = item->data(0, PathRole).toString();
 
         if (!QFileInfo::exists(path)) {
             QMessageBox::warning(this, "Missing file", "That file no longer exists.");
             return;
         }
 
-        trackList->setCurrentRow(row);
+        libraryTree->setCurrentItem(item);
+        libraryTree->scrollToItem(item);
 
         positionSlider->setValue(0);
         positionLabel->setText("0:00");
@@ -474,7 +641,21 @@ private:
         player->setSource(QUrl::fromLocalFile(path));
         player->play();
 
-        nowPlayingLabel->setText("Now playing: " + item->text());
+        QString artist = item->parent() && item->parent()->parent()
+            ? item->parent()->parent()->text(0)
+            : "";
+
+        QString album = item->parent()
+            ? item->parent()->text(0)
+            : "";
+
+        QString display = item->text(0);
+
+        if (!artist.isEmpty() && !album.isEmpty()) {
+            display = artist + " / " + album + " / " + display;
+        }
+
+        nowPlayingLabel->setText("Now playing: " + display);
         statusLabel->setText("Playing.");
     }
 };

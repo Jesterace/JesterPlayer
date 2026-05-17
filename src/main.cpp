@@ -164,7 +164,7 @@ class MainWindow : public QWidget
 public:
     MainWindow()
     {
-        setWindowTitle("JesterPlayer 0.8.0");
+        setWindowTitle("JesterPlayer 0.8.1");
         resize(1050, 760);
 
         settings = new QSettings("Jesterace", "JesterPlayer", this);
@@ -187,7 +187,7 @@ public:
 
         auto *mainLayout = new QVBoxLayout(this);
 
-        titleLabel = new QLabel("JesterPlayer 0.8.0 - MP3 Library Player");
+        titleLabel = new QLabel("JesterPlayer 0.8.1 - MP3 Library Player");
         titleLabel->setStyleSheet("font-size: 20px; font-weight: bold;");
 
         folderLabel = new QLabel("No music folder selected yet.");
@@ -483,7 +483,7 @@ private:
             trackItems.push_back(trackItem);
         }
 
-        libraryTree->expandToDepth(1);
+        libraryTree->collapseAll();
         applySearchFilter();
     }
 
@@ -589,7 +589,6 @@ private:
 
         if (searchText.isEmpty()) {
             libraryTree->collapseAll();
-            libraryTree->expandToDepth(1);
             statusLabel->setText(QString("Found %1 MP3 file(s).").arg(trackItems.size()));
         } else {
             libraryTree->expandAll();

@@ -162,7 +162,7 @@ class MainWindow : public QWidget
 public:
     MainWindow()
     {
-        setWindowTitle("JesterPlayer 0.7");
+        setWindowTitle("JesterPlayer 0.7.1");
         resize(1050, 760);
 
         settings = new QSettings("Jesterace", "JesterPlayer", this);
@@ -170,11 +170,22 @@ public:
         player = new QMediaPlayer(this);
         audioOutput = new QAudioOutput(this);
         player->setAudioOutput(audioOutput);
-        audioOutput->setVolume(0.80);
+
+        int savedVolume = settings->value("volume", 80).toInt();
+
+        if (savedVolume < 0) {
+            savedVolume = 0;
+        }
+
+        if (savedVolume > 100) {
+            savedVolume = 100;
+        }
+
+        audioOutput->setVolume(savedVolume / 100.0);
 
         auto *mainLayout = new QVBoxLayout(this);
 
-        titleLabel = new QLabel("JesterPlayer 0.7 - MP3 Library Player");
+        titleLabel = new QLabel("JesterPlayer 0.7.1 - MP3 Library Player");
         titleLabel->setStyleSheet("font-size: 20px; font-weight: bold;");
 
         folderLabel = new QLabel("No music folder selected yet.");
@@ -206,7 +217,7 @@ public:
 
         volumeSlider = new QSlider(Qt::Horizontal);
         volumeSlider->setRange(0, 100);
-        volumeSlider->setValue(80);
+        volumeSlider->setValue(savedVolume);
         volumeSlider->setMaximumWidth(200);
 
         playbackRow->addWidget(previousButton);
@@ -288,6 +299,7 @@ public:
 
         connect(volumeSlider, &QSlider::valueChanged, this, [this](int value) {
             audioOutput->setVolume(value / 100.0);
+            settings->setValue("volume", value);
         });
 
         connect(positionSlider, &QSlider::sliderPressed, this, [this]() {

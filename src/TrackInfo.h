@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QVector>
 #include <QString>
 #include <QtGlobal>
@@ -26,5 +27,6 @@ QString formatTime(qint64 ms);
 QString albumDisplayName(const TrackInfo &track);
 QString trackDisplayName(const TrackInfo &track);
 TrackInfo readTrackInfo(const QString &path, const QString &baseFolder);
+QByteArray readEmbeddedAlbumArt(const QString &path);
 void normalizeAlbumArtists(QVector<TrackInfo> &tracks);
 bool trackLessThan(const TrackInfo &a, const TrackInfo &b);

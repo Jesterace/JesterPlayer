@@ -27,6 +27,7 @@ private:
     QLabel *folderLabel = nullptr;
     QLabel *statusLabel = nullptr;
     QLabel *nowPlayingLabel = nullptr;
+    QLabel *albumArtLabel = nullptr;
     QLabel *positionLabel = nullptr;
     QLabel *durationLabel = nullptr;
     QLineEdit *searchEdit = nullptr;

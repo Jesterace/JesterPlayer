@@ -6,8 +6,12 @@
 #include <QSet>
 #include <QStringList>
 
+#include <attachedpictureframe.h>
 #include <fileref.h>
+#include <id3v2tag.h>
+#include <mpegfile.h>
 #include <tag.h>
+#include <tbytevector.h>
 #include <tpropertymap.h>
 #include <tstring.h>
 #include <tstringlist.h>
@@ -174,6 +178,51 @@ TrackInfo readTrackInfo(const QString &path, const QString &baseFolder)
         .arg(info.path);
 
     return info;
+}
+
+QByteArray readEmbeddedAlbumArt(const QString &path)
+{
+    QByteArray pathBytes = path.toUtf8();
+    TagLib::MPEG::File file(pathBytes.constData(), false);
+
+    if (!file.isValid()) {
+        return {};
+    }
+
+    TagLib::ID3v2::Tag *tag = file.ID3v2Tag(false);
+
+    if (!tag) {
+        return {};
+    }
+
+    QByteArray firstPicture;
+    const TagLib::ID3v2::FrameList frames = tag->frameList("APIC");
+
+    for (TagLib::ID3v2::Frame *frame : frames) {
+        auto *pictureFrame = dynamic_cast<TagLib::ID3v2::AttachedPictureFrame *>(frame);
+
+        if (!pictureFrame) {
+            continue;
+        }
+
+        TagLib::ByteVector picture = pictureFrame->picture();
+
+        if (picture.isEmpty()) {
+            continue;
+        }
+
+        QByteArray data(picture.data(), static_cast<int>(picture.size()));
+
+        if (pictureFrame->type() == TagLib::ID3v2::AttachedPictureFrame::FrontCover) {
+            return data;
+        }
+
+        if (firstPicture.isEmpty()) {
+            firstPicture = data;
+        }
+    }
+
+    return firstPicture;
 }
 
 void normalizeAlbumArtists(QVector<TrackInfo> &tracks)

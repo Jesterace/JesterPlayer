@@ -16,6 +16,7 @@
 #include <QMenuBar>
 #include <QMediaPlayer>
 #include <QMessageBox>
+#include <QPixmap>
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QSettings>
@@ -192,10 +193,10 @@ MainWindow::MainWindow(QWidget *parent)
     headerLeftLayout->addLayout(playbackRow);
     headerLeftLayout->addLayout(seekRow);
 
-    auto *albumArtPlaceholder = new QLabel("Album\nArt");
-    albumArtPlaceholder->setAlignment(Qt::AlignCenter);
-    albumArtPlaceholder->setFixedSize(150, 150);
-    albumArtPlaceholder->setStyleSheet(
+    albumArtLabel = new QLabel("Album\nArt");
+    albumArtLabel->setAlignment(Qt::AlignCenter);
+    albumArtLabel->setFixedSize(150, 150);
+    albumArtLabel->setStyleSheet(
         "QLabel {"
         " background: palette(alternate-base);"
         " border: 1px solid palette(mid);"
@@ -205,7 +206,7 @@ MainWindow::MainWindow(QWidget *parent)
     );
 
     headerLayout->addLayout(headerLeftLayout, 1);
-    headerLayout->addWidget(albumArtPlaceholder);
+    headerLayout->addWidget(albumArtLabel);
 
     auto *librarySplitter = new QSplitter(Qt::Horizontal);
     librarySplitter->addWidget(artistTree);
@@ -864,6 +865,23 @@ void MainWindow::playTrackItem(QTreeWidgetItem *item)
         nowPlayingLabel->setText(artist + " - " + album);
     } else {
         nowPlayingLabel->setText("Now playing");
+    }
+
+    if (albumArtLabel) {
+        QPixmap coverArt;
+        QByteArray coverArtData = readEmbeddedAlbumArt(path);
+
+        if (!coverArtData.isEmpty() && coverArt.loadFromData(coverArtData)) {
+            albumArtLabel->setText(QString());
+            albumArtLabel->setPixmap(coverArt.scaled(
+                albumArtLabel->size(),
+                Qt::KeepAspectRatio,
+                Qt::SmoothTransformation
+            ));
+        } else {
+            albumArtLabel->setPixmap(QPixmap());
+            albumArtLabel->setText("Album\nArt");
+        }
     }
 
     statusLabel->setText("Playing.");

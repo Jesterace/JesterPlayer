@@ -22,6 +22,7 @@
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QTimer>
 #include <QSplitter>
 #include <QStringList>
 #include <QTreeWidget>
@@ -425,7 +426,13 @@ MainWindow::MainWindow(QWidget *parent)
 
     if (!musicFolder.isEmpty() && QDir(musicFolder).exists()) {
         folderLabel->setText("Remembered music folder: " + musicFolder);
-        statusLabel->setText("Ready. Click Rescan to load your saved music folder.");
+        statusLabel->setText("Loading saved music folder...");
+
+        QTimer::singleShot(250, this, [this]() {
+            if (!musicFolder.isEmpty() && QDir(musicFolder).exists()) {
+                scanMusicFolder(musicFolder);
+            }
+        });
     }
 }
 

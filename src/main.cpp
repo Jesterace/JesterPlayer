@@ -1,5 +1,5 @@
 #include <QApplication>
-#include <QDesktopServices>
+#include <QAudioOutput>
 #include <QDir>
 #include <QDirIterator>
 #include <QFileDialog>
@@ -7,9 +7,11 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QMediaPlayer>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QSlider>
 #include <QStringList>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -28,7 +30,8 @@ static QString tagToQString(const TagLib::String &value)
 
 static QString trackDisplayName(const QString &path, const QString &baseFolder)
 {
-    TagLib::FileRef file(path.toUtf8().constData());
+    QByteArray pathBytes = path.toUtf8();
+    TagLib::FileRef file(pathBytes.constData());
 
     QDir baseDir(baseFolder);
     QString fallback = baseDir.relativeFilePath(path);
@@ -79,36 +82,60 @@ class MainWindow : public QWidget
 public:
     MainWindow()
     {
-        setWindowTitle("JesterPlayer 0.2");
-        resize(950, 650);
+        setWindowTitle("JesterPlayer 0.3");
+        resize(1000, 700);
 
         settings = new QSettings("Jesterace", "JesterPlayer", this);
 
+        player = new QMediaPlayer(this);
+        audioOutput = new QAudioOutput(this);
+        player->setAudioOutput(audioOutput);
+        audioOutput->setVolume(0.80);
+
         auto *mainLayout = new QVBoxLayout(this);
 
-        titleLabel = new QLabel("JesterPlayer 0.2 - MP3 Tag Scanner");
+        titleLabel = new QLabel("JesterPlayer 0.3 - MP3 Library Player");
         titleLabel->setStyleSheet("font-size: 20px; font-weight: bold;");
 
         folderLabel = new QLabel("No music folder selected yet.");
+        nowPlayingLabel = new QLabel("Now playing: nothing");
         trackList = new QListWidget();
 
-        auto *buttonRow = new QHBoxLayout();
+        auto *topButtonRow = new QHBoxLayout();
 
         auto *chooseFolderButton = new QPushButton("Choose Music Folder");
         auto *rescanButton = new QPushButton("Rescan");
-        auto *openSelectedButton = new QPushButton("Open Selected");
 
-        buttonRow->addWidget(chooseFolderButton);
-        buttonRow->addWidget(rescanButton);
-        buttonRow->addWidget(openSelectedButton);
-        buttonRow->addStretch();
+        topButtonRow->addWidget(chooseFolderButton);
+        topButtonRow->addWidget(rescanButton);
+        topButtonRow->addStretch();
+
+        auto *playbackRow = new QHBoxLayout();
+
+        auto *playButton = new QPushButton("Play Selected");
+        auto *pauseButton = new QPushButton("Pause");
+        auto *stopButton = new QPushButton("Stop");
+
+        volumeSlider = new QSlider(Qt::Horizontal);
+        volumeSlider->setRange(0, 100);
+        volumeSlider->setValue(80);
+        volumeSlider->setMaximumWidth(200);
+
+        playbackRow->addWidget(playButton);
+        playbackRow->addWidget(pauseButton);
+        playbackRow->addWidget(stopButton);
+        playbackRow->addStretch();
+        playbackRow->addWidget(new QLabel("Volume"));
+        playbackRow->addWidget(volumeSlider);
 
         statusLabel = new QLabel("Ready.");
 
         mainLayout->addWidget(titleLabel);
         mainLayout->addWidget(folderLabel);
-        mainLayout->addLayout(buttonRow);
+        mainLayout->addLayout(topButtonRow);
         mainLayout->addWidget(trackList);
+        mainLayout->addLayout(playbackRow);
+        mainLayout->addWidget(nowPlayingLabel);
         mainLayout->addWidget(statusLabel);
 
         connect(chooseFolderButton, &QPushButton::clicked, this, [this]() {
@@ -124,12 +151,45 @@ public:
             scanMusicFolder(musicFolder);
         });
 
-        connect(openSelectedButton, &QPushButton::clicked, this, [this]() {
-            openSelectedTrack();
+        connect(playButton, &QPushButton::clicked, this, [this]() {
+            playSelectedTrack();
+        });
+
+        connect(pauseButton, &QPushButton::clicked, this, [this]() {
+            if (player->playbackState() == QMediaPlayer::PlayingState) {
+                player->pause();
+            } else {
+                player->play();
+            }
+        });
+
+        connect(stopButton, &QPushButton::clicked, this, [this]() {
+            player->stop();
+            statusLabel->setText("Stopped.");
+        });
+
+        connect(volumeSlider, &QSlider::valueChanged, this, [this](int value) {
+            audioOutput->setVolume(value / 100.0);
         });
 
         connect(trackList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *) {
-            openSelectedTrack();
+            playSelectedTrack();
+        });
+
+        connect(player, &QMediaPlayer::playbackStateChanged, this, [this](QMediaPlayer::PlaybackState state) {
+            if (state == QMediaPlayer::PlayingState) {
+                statusLabel->setText("Playing.");
+            } else if (state == QMediaPlayer::PausedState) {
+                statusLabel->setText("Paused.");
+            } else {
+                statusLabel->setText("Stopped.");
+            }
+        });
+
+        connect(player, &QMediaPlayer::errorOccurred, this, [this](QMediaPlayer::Error, const QString &errorString) {
+            if (!errorString.isEmpty()) {
+                QMessageBox::warning(this, "Playback error", errorString);
+            }
         });
 
         musicFolder = settings->value("musicFolder").toString();
@@ -144,7 +204,11 @@ private:
     QLabel *titleLabel = nullptr;
     QLabel *folderLabel = nullptr;
     QLabel *statusLabel = nullptr;
+    QLabel *nowPlayingLabel = nullptr;
     QListWidget *trackList = nullptr;
+    QSlider *volumeSlider = nullptr;
+    QMediaPlayer *player = nullptr;
+    QAudioOutput *audioOutput = nullptr;
     QString musicFolder;
 
     void chooseMusicFolder()
@@ -201,7 +265,7 @@ private:
         statusLabel->setText(QString("Found %1 MP3 file(s).").arg(tracks.size()));
     }
 
-    void openSelectedTrack()
+    void playSelectedTrack()
     {
         auto *item = trackList->currentItem();
 
@@ -217,7 +281,11 @@ private:
             return;
         }
 
-        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+        player->setSource(QUrl::fromLocalFile(path));
+        player->play();
+
+        nowPlayingLabel->setText("Now playing: " + item->text());
+        statusLabel->setText("Playing.");
     }
 };
 

@@ -20,7 +20,7 @@ if(ENABLE_TAGLIB)
     pkg_check_modules(TAGLIB REQUIRED taglib)
 endif()
 
-add_executable(jesterplayer
+add_executable(jesterplayer WIN32
     src/main.cpp
     src/MainWindow.cpp
     src/TrackInfo.cpp

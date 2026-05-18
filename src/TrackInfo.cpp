@@ -6,6 +6,7 @@
 #include <QSet>
 #include <QStringList>
 
+#ifdef JESTERPLAYER_HAS_TAGLIB
 #include <attachedpictureframe.h>
 #include <fileref.h>
 #include <id3v2tag.h>
@@ -15,9 +16,11 @@
 #include <tpropertymap.h>
 #include <tstring.h>
 #include <tstringlist.h>
+#endif
 
 #include <algorithm>
 
+#ifdef JESTERPLAYER_HAS_TAGLIB
 static QString tagToQString(const TagLib::String &value)
 {
     return QString::fromUtf8(value.toCString(true)).trimmed();
@@ -55,6 +58,7 @@ static QString albumArtistFromProperties(const TagLib::PropertyMap &properties)
 
     return {};
 }
+#endif
 
 static bool artistStartsWithCandidate(const QString &artist, const QString &candidate)
 {
@@ -129,9 +133,13 @@ TrackInfo readTrackInfo(const QString &path, const QString &baseFolder)
 
     info.artist = "Unknown Artist";
     info.albumArtist = "Unknown Artist";
-    info.album = "Unknown Album";
+    info.album = fileInfo.dir().dirName();
+    if (info.album.isEmpty()) {
+        info.album = "Unknown Album";
+    }
     info.title = fileInfo.completeBaseName();
 
+#ifdef JESTERPLAYER_HAS_TAGLIB
     QByteArray pathBytes = path.toUtf8();
     TagLib::FileRef file(pathBytes.constData());
 
@@ -168,6 +176,7 @@ TrackInfo readTrackInfo(const QString &path, const QString &baseFolder)
         info.track = tag->track();
         info.year = tag->year();
     }
+#endif
 
     info.searchText = QString("%1\n%2\n%3\n%4\n%5\n%6")
         .arg(info.albumArtist)
@@ -182,6 +191,7 @@ TrackInfo readTrackInfo(const QString &path, const QString &baseFolder)
 
 QByteArray readEmbeddedAlbumArt(const QString &path)
 {
+#ifdef JESTERPLAYER_HAS_TAGLIB
     QByteArray pathBytes = path.toUtf8();
     TagLib::MPEG::File file(pathBytes.constData(), false);
 
@@ -223,6 +233,10 @@ QByteArray readEmbeddedAlbumArt(const QString &path)
     }
 
     return firstPicture;
+#else
+    Q_UNUSED(path);
+    return {};
+#endif
 }
 
 void normalizeAlbumArtists(QVector<TrackInfo> &tracks)

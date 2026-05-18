@@ -330,6 +330,13 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     connect(aboutAction, &QAction::triggered, this, [this](bool) {
+        QString metadataFeature;
+#ifdef JESTERPLAYER_HAS_TAGLIB
+        metadataFeature = "- MP3 tag reading with TagLib\n";
+#else
+        metadataFeature = "- MP3 metadata fallback from file paths\n";
+#endif
+
         QMessageBox::about(
             this,
             "About JesterPlayer",
@@ -338,7 +345,7 @@ MainWindow::MainWindow(QWidget *parent)
             "Features:\n"
             "- Split Artist / Album / Tracks library view\n"
             "- Search filter\n"
-            "- MP3 tag reading with TagLib\n"
+            + metadataFeature +
             "- Qt Multimedia playback\n"
             "- Shuffle, Repeat One, seek, album art, and volume memory"
         );

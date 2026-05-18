@@ -42,3 +42,14 @@ ui_*.h
 *~
 .DS_Store
 Thumbs.db
+
+
+build/
+build-*/
+dist/
+*.exe
+*.dll
+*.pdb
+*.obj
+*.user
+.vs/

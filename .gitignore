@@ -1,5 +1,44 @@
+# Build folders
 build/
+build-*/
+cmake-build-*/
+AppDir/
+dist/
+
+# AppImage build output/logs
+*.AppImage
+appimage-debug.log
+tools/*.AppImage
+
+# CMake output
+CMakeCache.txt
+CMakeFiles/
+Makefile
+cmake_install.cmake
+compile_commands.json
+
+# C/C++ build output
 *.o
-*.user
-*.autosave
+*.obj
+*.exe
+*.dll
+*.so
+*.a
+*.lib
+
+# Qt generated files
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+
+# Local AI/dev folders
+.agents/
+.codex/
+
+# Editor/system junk
+.vscode/
+.idea/
+*.swp
+*~
 .DS_Store
+Thumbs.db
